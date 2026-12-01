@@ -7,6 +7,8 @@ using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Primitives;
 using NOBA.Archive.Core.Operations;
 using NOBA.Archive.Engine;
+using NOBA.Archive.Security;
+using NOBA.Archive.TestKit.Fixtures;
 
 namespace NOBA.Archive.Integration.Tests;
 
@@ -22,6 +24,7 @@ namespace NOBA.Archive.Integration.Tests;
 internal sealed class EngineFixture : IAsyncDisposable
 {
     private readonly ServiceProvider _services;
+    private readonly TempDirectory _appData;
 
     public EngineFixture(ConflictPolicy conflictPolicy = ConflictPolicy.Fail)
         : this(null, conflictPolicy)
@@ -33,14 +36,17 @@ internal sealed class EngineFixture : IAsyncDisposable
         string? password,
         ConflictPolicy conflictPolicy = ConflictPolicy.Fail,
         IFileSystem? fileSystemOverride = null,
-        int maxConcurrentOperations = 1)
+        int maxConcurrentOperations = 1,
+        IResourceGuard? resourceGuard = null)
     {
+        _appData = new TempDirectory("engine-appdata");
         var services = new ServiceCollection();
         services.AddLogging(static b => b.SetMinimumLevel(LogLevel.Critical));
         services.AddNobaArchiveEngine(options =>
         {
             options.Headless = true;
             options.DefaultConflictPolicy = conflictPolicy;
+            options.AppDataRoot = _appData.Path;
 
             // DROP 09: only the concurrency tests pass more than one — every other fixture keeps the
             // shipped default (ARCHIVE_PLAN.md's "compression already saturates every core"), so this
@@ -60,6 +66,11 @@ internal sealed class EngineFixture : IAsyncDisposable
             // not a bypass of the production wiring. Used to inject disk-full / permission-denied
             // faults at the one seam (IFileSystem) real I/O failures would actually arrive through.
             services.AddSingleton(fileSystemOverride);
+        }
+
+        if (resourceGuard is not null)
+        {
+            services.AddSingleton(resourceGuard);
         }
 
         _services = services.BuildServiceProvider();
@@ -186,7 +197,11 @@ internal sealed class EngineFixture : IAsyncDisposable
             cancellationToken));
     }
 
-    public ValueTask DisposeAsync() => _services.DisposeAsync();
+    public async ValueTask DisposeAsync()
+    {
+        await _services.DisposeAsync().ConfigureAwait(false);
+        _appData.Dispose();
+    }
 }
 
 internal sealed class ExtractionOptionsBuilder

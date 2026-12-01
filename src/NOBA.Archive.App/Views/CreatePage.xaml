@@ -113,6 +113,8 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
 
             <TextBox x:Name="DestinationBox" Grid.Row="0" Grid.Column="0" IsReadOnly="True" FlowDirection="LeftToRight" />
@@ -120,11 +122,17 @@
             <TextBox x:Name="NameBox" Grid.Row="0" Grid.Column="2" TextChanged="OnNameChanged" />
 
             <ComboBox x:Name="FormatBox" Grid.Row="1" Grid.Column="0" SelectionChanged="OnFormatChanged" HorizontalAlignment="Stretch" />
-            <ComboBox x:Name="LevelBox" Grid.Row="1" Grid.Column="2" SelectionChanged="OnLevelChanged" HorizontalAlignment="Stretch" />
+            <ComboBox x:Name="ProfileBox" Grid.Row="1" Grid.Column="2" SelectionChanged="OnProfileChanged" HorizontalAlignment="Stretch" />
+            <ComboBox x:Name="LevelBox" Grid.Row="2" Grid.Column="0" SelectionChanged="OnLevelChanged" HorizontalAlignment="Stretch" />
 
-            <StackPanel Grid.Row="2" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="16">
+            <StackPanel Grid.Row="3" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="16">
                 <CheckBox x:Name="SolidBox" Click="OnSolidChanged" />
                 <CheckBox x:Name="OverwriteBox" Click="OnOverwriteChanged" />
+            </StackPanel>
+
+            <StackPanel Grid.Row="4" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="16">
+                <CheckBox x:Name="EncryptBox" Click="OnEncryptChanged" />
+                <CheckBox x:Name="EncryptNamesBox" Click="OnEncryptNamesChanged" />
             </StackPanel>
         </Grid>
 

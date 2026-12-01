@@ -387,12 +387,23 @@ if (-not (Test-Path $PayloadPath)) {
     exit 1
 }
 
-foreach ($required in @('NOBA.Archive.ShellAdapter.dll', 'NOBA.Archive.ShellBridge.dll')) {
+foreach ($required in @(
+    'NOBA.Archive.ShellAdapter.dll',
+    'NOBA.Archive.ShellBridge.dll',
+    'NOBA.Archive.App.exe',
+    '7z.dll',
+    'LICENSE-7zip.txt',
+    'native-manifest.json',
+    'ThirdPartyNotices.md',
+    'bom.cdx.json',
+    'Assets\Square44x44Logo.png',
+    'Assets\Square150x150Logo.png',
+    'Assets\StoreLogo.png'
+)) {
     if (-not (Test-Path (Join-Path $PayloadPath $required))) {
         Write-Bad "the payload is missing $required"
-        Write-Host '      The package registers a COM class whose Path points at the adapter. Registering'
-        Write-Host '      against a payload that does not contain it produces a menu entry that activates'
-        Write-Host '      nothing.'
+        Write-Host '      The sparse package needs its application executable and its shell adapter/bridge'
+        Write-Host '      in the external location. A missing file leaves a registered but unusable feature.'
         exit 1
     }
 }
@@ -401,7 +412,11 @@ Write-Ok "external location: $PayloadPath"
 if (Test-Path $StageDir) { Remove-Item $StageDir -Recurse -Force }
 New-Item -ItemType Directory -Path $StageDir -Force | Out-Null
 Copy-Item $manifestPath (Join-Path $StageDir 'AppxManifest.xml')
-Copy-Item (Join-Path $SparseDir 'Assets') $StageDir -Recurse
+$stageAssets = Join-Path $StageDir 'Assets'
+New-Item -ItemType Directory -Path $stageAssets -Force | Out-Null
+foreach ($logo in @('Square44x44Logo.png', 'Square150x150Logo.png', 'StoreLogo.png')) {
+    Copy-Item (Join-Path $SparseDir "Assets\$logo") (Join-Path $stageAssets $logo) -Force
+}
 Write-Ok "package layout   : $StageDir"
 
 # =================================================================================================

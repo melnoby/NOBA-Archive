@@ -101,6 +101,20 @@ public sealed class TempWorkspaceTests : IDisposable
         Assert.True(Directory.Exists(workspace.RootPath));
     }
 
+    [Fact]
+    public void Leaves_a_new_workspace_alone_before_its_owner_file_is_written()
+    {
+        var factory = CreateFactory();
+        var paths = new AppDataPathProvider(_root);
+        var creating = Path.Combine(paths.TempRoot, $"p{Environment.ProcessId}-EX-20261028-000099");
+        Directory.CreateDirectory(creating);
+
+        var swept = factory.SweepOrphans();
+
+        Assert.Equal(0, swept);
+        Assert.True(Directory.Exists(creating));
+    }
+
     public void Dispose()
     {
         if (Directory.Exists(_root))

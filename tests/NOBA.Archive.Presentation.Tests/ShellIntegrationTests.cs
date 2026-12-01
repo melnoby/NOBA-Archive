@@ -669,8 +669,17 @@ public sealed class ShellIntegrationTests
         // A CLI verb is not an application verb: "extract" belongs to noba-ar.
         Assert.Null(ShellCommandLine.Parse(["extract", @"C:\Docs\bundle.7z"]));
 
-        // An option smuggled in after the verb is refused rather than read as a path.
+        // The application host has no option grammar after a verb; this remains a malformed Open
+        // request because it carries two paths, not because either path begins with a dash.
         Assert.Null(ShellCommandLine.Parse(["--open", "--conflict", "overwrite"]));
+
+        var dashNamedArchive = ShellCommandLine.Parse(["--open", "-report.zip"]);
+        Assert.NotNull(dashNamedArchive);
+        Assert.Equal("-report.zip", dashNamedArchive!.PrimaryInput);
+
+        var dashNamedCreateInput = ShellCommandLine.Parse(["--create", "-report.zip"]);
+        Assert.NotNull(dashNamedCreateInput);
+        Assert.Equal("-report.zip", dashNamedCreateInput!.Inputs[0].Path);
 
         // Open acts on one archive; a second path means the caller was not the menu.
         Assert.Null(ShellCommandLine.Parse(["--open", @"C:\a.7z", @"C:\b.7z"]));
@@ -718,7 +727,7 @@ public sealed class ShellIntegrationTests
                 + "is shown verbatim; a format template reaches the user as literal braces (D1).");
         }
 
-        Assert.Equal(english.ShellMenu, ShellRegistration.InterimMenuTitle);
+        Assert.Equal(ShellRegistration.InterimMenuTitle, english.ShellMenu);
         Assert.Empty(UnresolvedPlaceholdersIn(ShellRegistration.InterimMenuTitle));
     }
 

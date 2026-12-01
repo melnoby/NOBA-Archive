@@ -255,6 +255,25 @@ public sealed class ModernMenuScriptTests
     }
 
     /// <summary>
+    /// An unattended gate cannot perform the Explorer action in G.4. Its missing ZIP is therefore
+    /// NOT RUN evidence, not a product failure; the archive inspection still runs interactively.
+    /// </summary>
+    [Fact]
+    public void The_gate_skips_the_G4_archive_assertion_only_when_unattended()
+    {
+        var code = File.ReadAllText(ScriptPath("modern-menu-gate.ps1"));
+        var unattended = code.IndexOf("if ($Unattended)", StringComparison.Ordinal);
+        var notRun = code.IndexOf("-Id 'G.4-artefact' -Verdict 'NOT RUN'", unattended, StringComparison.Ordinal);
+        var attended = code.IndexOf("} else {", notRun, StringComparison.Ordinal);
+        var archiveCheck = code.IndexOf("Check -Id 'G.4-artefact'", attended, StringComparison.Ordinal);
+
+        Assert.True(unattended >= 0, "G.4 has no unattended branch");
+        Assert.True(notRun > unattended, "unattended G.4 must remain NOT RUN");
+        Assert.True(attended > notRun, "the manual archive check must be in the attended branch");
+        Assert.True(archiveCheck > attended, "the attended G.4 archive check is missing");
+    }
+
+    /// <summary>
     /// The gate reads the CLSID from the generated manifest. A gate carrying its own copy of the
     /// identity could pass while the product registered a different one.
     /// </summary>

@@ -1,3 +1,4 @@
+using System.IO.Compression;
 using System.Security.Cryptography;
 using NOBA.Archive.Application.Handlers;
 using NOBA.Archive.Core.Formats;
@@ -97,27 +98,27 @@ public sealed class PerformanceAndScaleTests
 
             var path = Path.Combine([root, .. segments]);
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, $"entry {i}");
+            await File.WriteAllTextAsync(path, $"entry {i}", Xunit.TestContext.Current.CancellationToken);
         }
 
         var archive = sandbox.Combine("out.zip");
         await using var engine = new EngineFixture();
-        var created = await engine.CreateAsync(archive, [root]);
+        var created = await engine.CreateAsync(archive, [root], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(count, created.EntriesAdded);
 
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         var paths = listing.Entries.Where(static e => !e.IsDirectory).Select(static e => e.DisplayPath).ToList();
         Assert.Equal(count, paths.Count);
         Assert.Equal(count, paths.Distinct(StringComparer.Ordinal).Count());
 
-        var arabicSearch = await engine.SearchAsync(archive, b => b.NameContains("تقرير"));
+        var arabicSearch = await engine.SearchAsync(archive, b => b.NameContains("تقرير"), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(arabicCount, arabicSearch.Matches.Count);
 
-        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"));
+        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(count, outcome.EntriesWritten);
         Assert.Empty(outcome.Blocked);
 
-        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(archive)).Status);
+        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken)).Status);
     }
 
     /// <summary>
@@ -177,6 +178,54 @@ public sealed class PerformanceAndScaleTests
             largeDelta < smallDelta * 25,
             $"500-file extraction allocated {smallDelta:N0} B; 5,000-file extraction (10x the files) " +
             $"allocated {largeDelta:N0} B - more than 25x growth for a 10x file-count increase.");
+    }
+
+    /// <summary>
+    /// PRF-005: Browse returns one directory level at a time and its metadata work does not grow
+    /// quadratically when the archive grows by 10x.
+    /// </summary>
+    [Fact]
+    public async Task Browse_returns_one_level_and_allocation_scales_with_entries()
+    {
+        using var sandbox = new TempDirectory("PRF-005");
+        var smallArchive = BuildBrowseFixture(sandbox.Combine("small.zip"), groups: 10, filesPerGroup: 50);
+        var largeArchive = BuildBrowseFixture(sandbox.Combine("large.zip"), groups: 100, filesPerGroup: 50);
+
+        await using var engine = new EngineFixture();
+        var handler = engine.Get<ListArchiveHandler>();
+        await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest { ArchivePath = smallArchive }, TestContext.Token);
+        await handler.CloseBrowseSessionAsync(TestContext.Token);
+
+        var smallDelta = await MeasureAllocatedBytesAsync(async () =>
+        {
+            await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest { ArchivePath = smallArchive }, TestContext.Token);
+            await handler.CloseBrowseSessionAsync(TestContext.Token);
+        });
+        var largeDelta = await MeasureAllocatedBytesAsync(async () =>
+        {
+            await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest { ArchivePath = largeArchive }, TestContext.Token);
+            await handler.CloseBrowseSessionAsync(TestContext.Token);
+        });
+
+        Assert.True(
+            largeDelta < smallDelta * 25,
+            $"500-entry Browse allocated {smallDelta:N0} B; 5,000-entry Browse (10x the entries) " +
+            $"allocated {largeDelta:N0} B - more than 25x growth.");
+
+        var root = await handler.BrowseDirectoryAsync(
+            new BrowseDirectoryRequest { ArchivePath = largeArchive }, TestContext.Token);
+        Assert.Equal(100, root.Items.Count);
+        Assert.All(root.Items, static item => Assert.True(item.IsFolder));
+        Assert.Equal(50, Assert.Single(root.Items, static item => item.Name == "group-000").FileCount);
+
+        var oneFolder = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest
+        {
+            ArchivePath = largeArchive,
+            ForceFormat = root.Format,
+            DirectoryPath = "group-000",
+        }, TestContext.Token);
+        Assert.Equal(50, oneFolder.Items.Count);
+        Assert.All(oneFolder.Items, static item => Assert.False(item.IsFolder));
     }
 
     /// <summary>
@@ -245,6 +294,23 @@ public sealed class PerformanceAndScaleTests
         await using var engine = new EngineFixture();
         await engine.CreateAsync(archive, [source], CompressionOptions.ForProfile(ArchiveFormat.Zip, CompressionProfile.Fast));
         return archive;
+    }
+
+    private static string BuildBrowseFixture(string path, int groups, int filesPerGroup)
+    {
+        using var stream = File.Create(path);
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Create);
+        for (var group = 0; group < groups; group++)
+        {
+            for (var file = 0; file < filesPerGroup; file++)
+            {
+                var entry = archive.CreateEntry($"group-{group:D3}/file-{file:D3}.txt", CompressionLevel.NoCompression);
+                using var content = entry.Open();
+                content.WriteByte((byte)'x');
+            }
+        }
+
+        return path;
     }
 
     /// <summary>

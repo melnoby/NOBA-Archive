@@ -85,7 +85,7 @@ public sealed class LegacyNameTests
         Assert.True(
             File.Exists(Path.Combine(destination, ArabicName)),
             $"expected '{ArabicName}' on disk, found: {string.Join(", ", sandbox.Snapshot("dest"))}");
-        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, ArabicName), Encoding.UTF8));
+        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, ArabicName), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -100,7 +100,7 @@ public sealed class LegacyNameTests
             sandbox.Combine("sneaky.zip"), Encoding.UTF8.GetBytes(ArabicName), "محتوى");
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(ArabicName, listing.Entries.Single().DisplayPath);
         Assert.False(listing.NameEncoding!.IsGuess, "detected UTF-8 is evidence, not a guess.");
@@ -115,7 +115,7 @@ public sealed class LegacyNameTests
             sandbox.Combine("plain.zip"), Encoding.ASCII.GetBytes("readme.txt"), "hello");
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("readme.txt", listing.Entries.Single().DisplayPath);
         Assert.False(listing.NameEncoding!.IsGuess);
@@ -130,7 +130,7 @@ public sealed class LegacyNameTests
             sandbox.Combine("modern.zip"), Encoding.UTF8.GetBytes(ArabicName), "محتوى", declareUtf8: true);
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(ArabicName, listing.Entries.Single().DisplayPath);
         Assert.Equal(65001, listing.NameEncoding!.CodePage);
@@ -149,7 +149,7 @@ public sealed class LegacyNameTests
             sandbox.Combine("legacy.zip"), ArabicCp1256, "محتوى");
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(listing.NameEncoding);
         Assert.True(listing.NameEncoding!.IsGuess, "a fallback to the machine's code page is a guess.");

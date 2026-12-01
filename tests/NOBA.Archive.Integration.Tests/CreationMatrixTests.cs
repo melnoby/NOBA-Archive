@@ -70,7 +70,7 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(archive, [file]);
+        var outcome = await engine.CreateAsync(archive, [file], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesAdded);
         Assert.Equal("notes.txt", await EntriesOf(engine, archive));
@@ -86,7 +86,7 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(archive, [a, b]);
+        var outcome = await engine.CreateAsync(archive, [a, b], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.EntriesAdded);
 
@@ -108,7 +108,7 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(archive, [root]);
+        var outcome = await engine.CreateAsync(archive, [root], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(3, outcome.EntriesAdded);
         Assert.Equal(
@@ -133,7 +133,7 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(archive, [first, second]);
+        var outcome = await engine.CreateAsync(archive, [first, second], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.EntriesAdded);
         Assert.Equal(
@@ -142,14 +142,14 @@ public sealed class CreationMatrixTests
 
         // And both survive the round trip with their own content, which is what "not merged" means.
         var destination = sandbox.Combine("dest");
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(
             "from the first folder",
-            await File.ReadAllTextAsync(Path.Combine(destination, "first", "shared-name.txt")));
+            await File.ReadAllTextAsync(Path.Combine(destination, "first", "shared-name.txt"), Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(
             "from the second folder",
-            await File.ReadAllTextAsync(Path.Combine(destination, "second", "shared-name.txt")));
+            await File.ReadAllTextAsync(Path.Combine(destination, "second", "shared-name.txt"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>CRT-005: Arabic names go in and come back identical, folder names included.</summary>
@@ -164,16 +164,15 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("عربي.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [root]);
+        await engine.CreateAsync(archive, [root], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(
             "مستندات/أرشيف/ملاحظات ٢٠٢٦.txt | مستندات/تقرير سنوي.txt",
             await EntriesOf(engine, archive));
 
         var destination = sandbox.Combine("dest");
-        await engine.ExtractAsync(archive, destination);
-        Assert.Equal("محتوى", await File.ReadAllTextAsync(
-            Path.Combine(destination, "مستندات", "تقرير سنوي.txt")));
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("محتوى", await File.ReadAllTextAsync(Path.Combine(destination, "مستندات", "تقرير سنوي.txt"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -207,7 +206,7 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(archive, [root]);
+        var outcome = await engine.CreateAsync(archive, [root], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(names.Length, outcome.EntriesAdded);
         Assert.Equal(
@@ -229,7 +228,7 @@ public sealed class CreationMatrixTests
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, []));
+            async () => await engine.CreateAsync(archive, [], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
         AssertNothingLandedAt(archive, sandbox);
@@ -247,7 +246,7 @@ public sealed class CreationMatrixTests
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [empty]));
+            async () => await engine.CreateAsync(archive, [empty], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
         AssertNothingLandedAt(archive, sandbox);
@@ -270,21 +269,21 @@ public sealed class CreationMatrixTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [first]);
-        var originalBytes = await File.ReadAllBytesAsync(archive);
+        await engine.CreateAsync(archive, [first], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var originalBytes = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [second]));
+            async () => await engine.CreateAsync(archive, [second], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.IoFailure, failure.Error.Code);
         Assert.Contains("already exists", failure.Error.TechnicalDetail);
-        var afterRefusal = await File.ReadAllBytesAsync(archive);
+        var afterRefusal = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.True(
             originalBytes.AsSpan().SequenceEqual(afterRefusal),
             "the refused creation altered the archive it refused to replace");
 
         // With consent, the same request goes through and the new content is what is there.
-        await engine.CreateAsync(archive, [second], overwrite: true);
+        await engine.CreateAsync(archive, [second], overwrite: true, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Equal("replacement.txt", await EntriesOf(engine, archive));
     }
 
@@ -305,10 +304,10 @@ public sealed class CreationMatrixTests
         var archive = Path.Combine(blocker, "out.zip");
 
         await using var engine = new EngineFixture();
-        await Assert.ThrowsAnyAsync<Exception>(async () => await engine.CreateAsync(archive, [source]));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await engine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.False(File.Exists(archive), "an archive appeared under a path that is not a directory");
-        Assert.Equal("I am a file", await File.ReadAllTextAsync(blocker));
+        Assert.Equal("I am a file", await File.ReadAllTextAsync(blocker, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>CRT-011: a source that vanished is named in the error, and publishes nothing.</summary>
@@ -322,7 +321,7 @@ public sealed class CreationMatrixTests
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [present, absent]));
+            async () => await engine.CreateAsync(archive, [present, absent], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.IoFailure, failure.Error.Code);
         Assert.Contains("gone.txt", failure.Error.TechnicalDetail);
@@ -383,27 +382,24 @@ public sealed class CreationMatrixTests
             // Spread across folders, so the tree has depth as well as breadth.
             var path = Path.Combine(root, $"g{i % 25:D2}", $"f{i:D5}.txt");
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            await File.WriteAllTextAsync(path, $"file number {i}");
+            await File.WriteAllTextAsync(path, $"file number {i}", Xunit.TestContext.Current.CancellationToken);
         }
 
         // Incompressible and larger than any plausible buffer.
-        await File.WriteAllBytesAsync(Path.Combine(root, "large.bin"), RandomNumberGenerator.GetBytes(16 * 1024 * 1024));
+        await File.WriteAllBytesAsync(Path.Combine(root, "large.bin"), RandomNumberGenerator.GetBytes(16 * 1024 * 1024), Xunit.TestContext.Current.CancellationToken);
 
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(
-            archive,
-            [root],
-            CompressionOptions.ForProfile(ArchiveFormat.Zip, CompressionProfile.Fast));
+        var outcome = await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.Zip, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(count + 1, outcome.EntriesAdded);
 
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         var entries = listing.Entries.Where(static e => !e.IsDirectory).Select(static e => e.DisplayPath).ToList();
         Assert.Equal(count + 1, entries.Count);
         Assert.Equal(count + 1, entries.Distinct(StringComparer.Ordinal).Count());
 
-        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(archive)).Status);
+        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken)).Status);
     }
 }

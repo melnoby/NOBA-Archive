@@ -119,6 +119,7 @@ public static class ZipEncryptionProbe
             }
 
             var flags = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(8));
+            var crc32 = BinaryPrimitives.ReadUInt32LittleEndian(header.AsSpan(16));
             var nameLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(28));
             var extraLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(30));
             var commentLength = BinaryPrimitives.ReadUInt16LittleEndian(header.AsSpan(32));
@@ -131,7 +132,8 @@ public static class ZipEncryptionProbe
             entries.Add(new ZipRawEntry(
                 nameBytes,
                 (flags & Utf8NameFlag) != 0,
-                (flags & EncryptedFlag) != 0));
+                (flags & EncryptedFlag) != 0,
+                crc32));
 
             stream.Position += extraLength + commentLength;
         }
@@ -156,4 +158,4 @@ public static class ZipEncryptionProbe
 }
 
 /// <summary>One central-directory entry, before anyone has decided what its name says.</summary>
-public sealed record ZipRawEntry(byte[] RawName, bool DeclaresUtf8, bool IsEncrypted);
+public sealed record ZipRawEntry(byte[] RawName, bool DeclaresUtf8, bool IsEncrypted, uint Crc32);

@@ -35,14 +35,16 @@ public sealed class CliApplication
     private readonly TextWriter _stdout;
     private readonly TextWriter _stderr;
     private readonly TextReader? _stdin;
+    private readonly string? _appDataRoot;
 
-    public CliApplication(TextWriter stdout, TextWriter stderr, TextReader? stdin = null)
+    public CliApplication(TextWriter stdout, TextWriter stderr, TextReader? stdin = null, string? appDataRoot = null)
     {
         ArgumentNullException.ThrowIfNull(stdout);
         ArgumentNullException.ThrowIfNull(stderr);
         _stdout = stdout;
         _stderr = stderr;
         _stdin = stdin;
+        _appDataRoot = appDataRoot;
     }
 
     public static string Version =>
@@ -112,7 +114,8 @@ public sealed class CliApplication
     public static ServiceProvider CreateHostServices(
         ConflictPolicy conflictPolicy = ConflictPolicy.Fail,
         Password? password = null,
-        Action<ILoggingBuilder>? configureLogging = null)
+        Action<ILoggingBuilder>? configureLogging = null,
+        string? appDataRoot = null)
     {
         var services = new ServiceCollection();
 
@@ -136,6 +139,7 @@ public sealed class CliApplication
             // The CLI is headless by definition: it must never block waiting for a human.
             options.Headless = true;
             options.DefaultConflictPolicy = conflictPolicy;
+            options.AppDataRoot = appDataRoot;
         });
 
         if (password is not null)
@@ -166,12 +170,12 @@ public sealed class CliApplication
             ProductName,
             Version,
             Environment.Version.ToString(),
-            "Phase 3 - ZIP, 7Z, RAR",
+            "V4 - ZIP, 7Z, RAR, TAR, GZIP",
             BuildStamp.Value));
 
         // The build stamp is on the banner rather than buried in --json because the thing it guards
         // against is a human reading a transcript and believing it describes the source they just sent.
-        io.WriteLine($"{ProductName} {Version} (.NET {Environment.Version}) - Phase 3: ZIP, 7Z, RAR");
+        io.WriteLine($"{ProductName} {Version} (.NET {Environment.Version}) - V4: ZIP, 7Z, RAR, TAR, GZIP");
         io.WriteLine($"Source drop: {BuildStamp.Value}");
         return ExitCode.Success;
     }
@@ -205,11 +209,18 @@ public sealed class CliApplication
             return ExitCode.UsageError;
         }
 
+        var packageVersion = parsed.Options.TryGetValue("package-version", out var version) && !string.IsNullOrWhiteSpace(version)
+            ? version
+            : "0.5.0.0";
+        if (!ShellPackageManifest.IsValidPackageVersion(packageVersion))
+        {
+            io.WriteError("--package-version must have four numeric components, each from 0 through 65535.");
+            return ExitCode.UsageError;
+        }
+
         var identity = new ShellPackageIdentity(
             publisher,
-            parsed.Options.TryGetValue("package-version", out var version) && !string.IsNullOrWhiteSpace(version)
-                ? version
-                : "0.5.0.0",
+            packageVersion,
             "NOBA Archive",
             "NOBA");
 
@@ -233,9 +244,9 @@ public sealed class CliApplication
     /// <c>IExplorerCommand</c> handler would give is the thing this stands in for.
     /// </para>
     /// </remarks>
-    private static async Task<ExitCode> ShellManifestAsync(CliOutput io, CancellationToken cancellationToken)
+    private async Task<ExitCode> ShellManifestAsync(CliOutput io, CancellationToken cancellationToken)
     {
-        await using var provider = CreateHostServices();
+        await using var provider = CreateHostServices(appDataRoot: _appDataRoot);
         var registry = provider.GetRequiredService<IArchiveProviderRegistry>();
 
         FormatCapabilityReport ReportFor(ArchiveFormat format) =>
@@ -373,7 +384,7 @@ public sealed class CliApplication
         var entryId = parsed.Positional[0];
         var selectedPaths = parsed.Positional.Skip(1).ToList();
 
-        await using var provider = CreateHostServices();
+        await using var provider = CreateHostServices(appDataRoot: _appDataRoot);
         var registry = provider.GetRequiredService<IArchiveProviderRegistry>();
 
         FormatCapabilityReport ReportFor(ArchiveFormat format) =>
@@ -450,9 +461,9 @@ public sealed class CliApplication
             _ => $"'{registered.Label}' is not available for this selection.",
         };
 
-    private static async Task<ExitCode> FormatsAsync(CliOutput io, CancellationToken cancellationToken)
+    private async Task<ExitCode> FormatsAsync(CliOutput io, CancellationToken cancellationToken)
     {
-        await using var provider = CreateHostServices();
+        await using var provider = CreateHostServices(appDataRoot: _appDataRoot);
         var registry = provider.GetRequiredService<IArchiveProviderRegistry>();
 
         var formats = new List<CliFormatPayload>();
@@ -493,7 +504,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
 
         var outcome = await services.GetRequiredService<ListArchiveHandler>()
             .HandleAsync(
@@ -563,7 +574,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
 
         var outcome = await services.GetRequiredService<SearchArchiveHandler>()
             .HandleAsync(request, cancellationToken)
@@ -735,7 +746,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
 
         var outcome = await services.GetRequiredService<ListArchiveHandler>()
             .HandleAsync(
@@ -770,7 +781,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
         var ids = services.GetRequiredService<OperationIdFactory>();
 
         var result = await services.GetRequiredService<TestArchiveHandler>()
@@ -813,7 +824,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(conflictPolicy, password);
+        await using var services = CreateHostServices(conflictPolicy, password, appDataRoot: _appDataRoot);
         var ids = services.GetRequiredService<OperationIdFactory>();
 
         var selected = parsed.Positional
@@ -937,7 +948,7 @@ public sealed class CliApplication
         // naming the option, rather than a capability failure two layers down. A build whose native
         // library is missing can create ZIP and nothing else, and the user should be told which of
         // their switches is the problem.
-        using var probe = CreateHostServices();
+        using var probe = CreateHostServices(appDataRoot: _appDataRoot);
         var available = probe.GetRequiredService<IArchiveProviderRegistry>().CapabilitiesFor(format);
         var wanted = options.RequiredCapabilities();
         if (CapabilityGate.Check(available, wanted, format) is { } refusal)
@@ -947,7 +958,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
         var ids = services.GetRequiredService<OperationIdFactory>();
         var operationId = ids.Next(OperationType.Create);
 
@@ -1058,7 +1069,7 @@ public sealed class CliApplication
         }
 
         using var password = ReadPassword(parsed);
-        await using var services = CreateHostServices(password: password);
+        await using var services = CreateHostServices(password: password, appDataRoot: _appDataRoot);
         var ids = services.GetRequiredService<OperationIdFactory>();
         var operationId = ids.Next(OperationType.Add);
 

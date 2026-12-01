@@ -32,6 +32,7 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.False(result.WasQuarantined);
         Assert.Equal(NobaSettings.CurrentSchemaVersion, result.Settings.SchemaVersion);
         Assert.Equal(ConflictPolicy.Ask, result.Settings.DefaultConflictPolicy);
+        Assert.Equal(5, result.Settings.DefaultCompressionLevel);
     }
 
     [Fact]
@@ -43,6 +44,9 @@ public sealed class SettingsStoreTests : IDisposable
             Theme = AppTheme.Dark,
             UiLanguage = "ar-EG",
             MaxConcurrentOperations = 3,
+            DefaultCompressionProfile = NOBA.Archive.Core.Formats.CompressionProfile.Custom,
+            DefaultCompressionLevel = 3,
+            LastExtractDestination = "C:\\Users\\m\\Desktop\\Extracted",
         };
 
         store.Save(saved);
@@ -51,6 +55,22 @@ public sealed class SettingsStoreTests : IDisposable
         Assert.Equal(AppTheme.Dark, loaded.Theme);
         Assert.Equal("ar-EG", loaded.UiLanguage);
         Assert.Equal(3, loaded.MaxConcurrentOperations);
+        Assert.Equal(3, loaded.DefaultCompressionLevel);
+        Assert.Equal(NOBA.Archive.Core.Formats.CompressionProfile.Custom, loaded.DefaultCompressionProfile);
+        Assert.Equal(saved.LastExtractDestination, loaded.LastExtractDestination);
+    }
+
+    [Theory]
+    [InlineData(-1, 0)]
+    [InlineData(10, 9)]
+    public void Clamps_an_invalid_saved_compression_level(int savedLevel, int expectedLevel)
+    {
+        var store = CreateStore(out var paths);
+        File.WriteAllText(paths.SettingsFilePath, $$"""{"schemaVersion":{{NobaSettings.CurrentSchemaVersion}},"defaultCompressionLevel":{{savedLevel}}}""");
+
+        var loaded = store.Load().Settings;
+
+        Assert.Equal(expectedLevel, loaded.DefaultCompressionLevel);
     }
 
     /// <summary>A malformed file must not stop the product from starting.</summary>

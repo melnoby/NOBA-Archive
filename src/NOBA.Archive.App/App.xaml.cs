@@ -1,5 +1,6 @@
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.UI.Xaml;
 using NOBA.Archive.App.Services;
 using NOBA.Archive.Core.Abstractions;
@@ -51,6 +52,10 @@ public partial class App : Microsoft.UI.Xaml.Application
     public nint MainWindowHandle => _window is null
         ? nint.Zero
         : WinRT.Interop.WindowNative.GetWindowHandle(_window);
+
+    public string? LastExtractDestination => _window?.LastExtractDestination;
+
+    public void RememberExtractDestination(string destination) => _window?.RememberExtractDestination(destination);
 
     /// <summary>
     /// The host that shows the extract dialog.
@@ -108,11 +113,44 @@ public partial class App : Microsoft.UI.Xaml.Application
         services.AddSingleton<IArchiveWorkspace, EngineWorkspace>();
 
         _services = services.BuildServiceProvider();
-        _window = new MainWindow(_services.GetRequiredService<IArchiveWorkspace>());
+        _window = new MainWindow(
+            _services.GetRequiredService<IArchiveWorkspace>(),
+            _services.GetRequiredService<NOBA.Archive.Infrastructure.Settings.SettingsStore>());
+        _window.Closed += OnMainWindowClosed;
 
         ApplyShellRequest(_window);
 
         _window.Activate();
+
+        // Startup recovery must not delay first paint. The PID is part of every new workspace name,
+        // so a simultaneous app instance can safely sweep while Create() is between mkdir and marker.
+        var tempWorkspaces = _services.GetRequiredService<ITempWorkspaceFactory>();
+        var logger = _services.GetRequiredService<ILogger<App>>();
+        _ = Task.Run(() =>
+        {
+            try
+            {
+                var swept = tempWorkspaces.SweepOrphans();
+                if (swept > 0 && logger.IsEnabled(LogLevel.Information))
+                {
+                    logger.LogInformation("Reclaimed {Count} abandoned temporary workspaces.", swept);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                logger.LogWarning(ex, "Could not sweep abandoned temporary workspaces at startup.");
+            }
+        });
+    }
+
+    private async void OnMainWindowClosed(object sender, WindowEventArgs args)
+    {
+        var services = _services;
+        _services = null;
+        if (services is not null)
+        {
+            await services.DisposeAsync();
+        }
     }
 
     /// <summary>

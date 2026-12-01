@@ -58,6 +58,15 @@ public sealed class DesignFoundationTests
         Assert.Equal(dark, light);
     }
 
+    [Fact]
+    public void Shipped_themes_use_the_approved_NOBA_Archive_purple_identity()
+    {
+        Assert.Equal(TokenColor.Parse("#8E4CFF"), DesignTokens.Colors(ThemeMode.Dark)["accent.default"]);
+        Assert.Equal(TokenColor.Parse("#6A1B9A"), DesignTokens.Colors(ThemeMode.Light)["accent.default"]);
+        Assert.Equal(TokenColor.Parse("#0A1E3D"), DesignTokens.Colors(ThemeMode.Dark)["surface.base"]);
+        Assert.Equal(TokenColor.Parse("#F2F2F7"), DesignTokens.Colors(ThemeMode.Light)["surface.base"]);
+    }
+
     /// <summary>DES-003: Arabic gets a taller line box at every size.</summary>
     /// <remarks>
     /// Diacritics and descenders collide at Latin metrics. This is the assertion that stops the ramp
@@ -111,6 +120,8 @@ public sealed class DesignFoundationTests
                             || m.Name.Contains("Neutral", StringComparison.Ordinal)
                             || m.Name.Contains("Red", StringComparison.Ordinal)
                             || m.Name.Contains("Green", StringComparison.Ordinal)
+                            || m.Name.Contains("Purple", StringComparison.Ordinal)
+                            || m.Name.Contains("NobaNavy", StringComparison.Ordinal)
                             || m.Name.Contains("Amber", StringComparison.Ordinal))
             .Select(static m => m.Name)
             .ToList();

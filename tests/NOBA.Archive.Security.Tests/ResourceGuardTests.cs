@@ -5,7 +5,7 @@ using Xunit;
 
 namespace NOBA.Archive.Security.Tests;
 
-/// <summary>SEC-008 and SEC-011: bombs are caught, and legitimate large archives are not.</summary>
+/// <summary>Unit coverage for active extraction thresholds and inactive resource-guard helpers.</summary>
 public sealed class ResourceGuardTests
 {
     private const long OneGiB = 1024L * 1024 * 1024;

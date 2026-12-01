@@ -29,7 +29,7 @@ public sealed class ArchivePublisherTests : IDisposable
         // Far past any PID this machine will hand out in the test's lifetime - same convention
         // TempWorkspaceTests already uses for "definitely not a real process".
         var orphan = Combine(".noba-2147483645-" + Guid.NewGuid().ToString("N") + ".tmp");
-        await File.WriteAllTextAsync(orphan, "abandoned mid-write");
+        await File.WriteAllTextAsync(orphan, "abandoned mid-write", TestContext.Current.CancellationToken);
         Assert.True(File.Exists(orphan));
 
         var publisher = new ArchivePublisher(_fileSystem);
@@ -43,7 +43,7 @@ public sealed class ArchivePublisherTests : IDisposable
     public async Task Leaves_a_staging_file_owned_by_a_live_process_alone()
     {
         var owned = Combine($".noba-{Environment.ProcessId}-{Guid.NewGuid():N}.tmp");
-        await File.WriteAllTextAsync(owned, "still in flight");
+        await File.WriteAllTextAsync(owned, "still in flight", TestContext.Current.CancellationToken);
 
         var publisher = new ArchivePublisher(_fileSystem);
         await using var publication = await publisher.BeginAsync(Combine("out.zip"), overwrite: false, CancellationToken.None);
@@ -56,7 +56,7 @@ public sealed class ArchivePublisherTests : IDisposable
     public async Task Leaves_an_unrelated_file_alone()
     {
         var unrelated = Combine("notes.txt");
-        await File.WriteAllTextAsync(unrelated, "keep me");
+        await File.WriteAllTextAsync(unrelated, "keep me", TestContext.Current.CancellationToken);
 
         var publisher = new ArchivePublisher(_fileSystem);
         await using var publication = await publisher.BeginAsync(Combine("out.zip"), overwrite: false, CancellationToken.None);
@@ -128,7 +128,7 @@ public sealed class ArchivePublisherTests : IDisposable
     public async Task A_write_lock_left_by_a_dead_process_is_reclaimed()
     {
         var target = Combine("out.zip");
-        await File.WriteAllTextAsync(target + ".noba-write-lock", "2147483645");
+        await File.WriteAllTextAsync(target + ".noba-write-lock", "2147483645", TestContext.Current.CancellationToken);
 
         var publisher = new ArchivePublisher(_fileSystem);
 

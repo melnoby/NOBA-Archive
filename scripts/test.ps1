@@ -33,6 +33,8 @@ $suites.Add('HOSTILE ARCHIVE + ROUND TRIP', 'tests\NOBA.Archive.Integration.Test
 $suites.Add('ARCHITECTURE TESTS',          'tests\NOBA.Archive.Architecture.Tests')
 $suites.Add('CLI CONTRACT TESTS',          'tests\NOBA.Archive.Cli.Tests')
 $suites.Add('PARITY FOUNDATION',           'tests\NOBA.Archive.Parity.Tests')
+$suites.Add('PRESENTATION TESTS',           'tests\NOBA.Archive.Presentation.Tests')
+$suites.Add('SHELL BRIDGE TESTS',            'tests\NOBA.Archive.ShellBridge.Tests')
 
 $results = New-Object System.Collections.Specialized.OrderedDictionary
 

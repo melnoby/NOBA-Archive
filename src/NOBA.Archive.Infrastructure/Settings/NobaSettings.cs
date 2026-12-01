@@ -38,6 +38,12 @@ public sealed record NobaSettings
 
     public CompressionProfile DefaultCompressionProfile { get; init; } = CompressionProfile.Balanced;
 
+    /// <summary>Exact 0-9 compression level, used when the selected profile is Custom.</summary>
+    public int DefaultCompressionLevel { get; init; } = 5;
+
+    /// <summary>The last extraction destination selected in the desktop app, if it still exists.</summary>
+    public string? LastExtractDestination { get; init; }
+
     public ConflictPolicy DefaultConflictPolicy { get; init; } = ConflictPolicy.Ask;
 
     public LinkPolicy LinkPolicy { get; init; } = LinkPolicy.Never;

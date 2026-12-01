@@ -32,7 +32,11 @@ public sealed class TempWorkspaceFactory : ITempWorkspaceFactory
 
     public ITempWorkspace Create(OperationId operationId)
     {
-        var root = Path.Combine(_paths.TempRoot, operationId.Value);
+        // Operation sequences are local to each process. Include the PID so two app instances that
+        // start the same operation in the same tick cannot share (or delete) each other's workspace.
+        var root = Path.Combine(
+            _paths.TempRoot,
+            string.Create(CultureInfo.InvariantCulture, $"p{Environment.ProcessId}-{operationId.Value}"));
         _fileSystem.CreateDirectory(root);
         File.WriteAllText(
             Path.Combine(root, OwnerFileName),
@@ -80,6 +84,16 @@ public sealed class TempWorkspaceFactory : ITempWorkspaceFactory
 
     private bool IsOwnedByLiveProcess(string workspacePath)
     {
+        // Protect the directory from the sweeper from the instant it is created, before its owner
+        // file is written. This also makes a concurrent startup sweep safe during Create().
+        var prefix = Path.GetFileName(workspacePath).Split('-', 2)[0];
+        if (prefix.Length > 1 && prefix[0] == 'p' &&
+            int.TryParse(prefix.AsSpan(1), NumberStyles.None, CultureInfo.InvariantCulture, out var pathPid) &&
+            ProcessLiveness.IsAlive(pathPid))
+        {
+            return true;
+        }
+
         var ownerFile = Path.Combine(workspacePath, OwnerFileName);
         if (!_fileSystem.FileExists(ownerFile))
         {

@@ -1780,3 +1780,48 @@ a menu rather than only the DI container, because the container is the smaller h
 §E.2's `E_PENDING` row should say "bridge not yet warm" rather than "CLR not yet warm" (R3); and
 §G.1's own instruction to measure "a trivial managed function" was wrong and was deliberately not
 followed (R4). **ADR-0006 is unamended.**
+
+### 22.1 Windows G.1 measurement and product warmup correction — 2026-11-22
+
+The Windows run is recorded in [`harness/phase5-g1/results/g1-windows-20261122-130321.log`](../harness/phase5-g1/results/g1-windows-20261122-130321.log). It ran on Windows 11 Pro build 26300, x64, .NET 10.0.11, Visual Studio 2022 toolset 14.44, Windows SDK 26100, an i7-11850H with 8 cores / 16 threads and 63.2 GB RAM. **Defender real-time protection was reported disabled**, so treat cold assembly-load timing as machine-specific and do not generalise it to protected systems.
+
+| Measurement | Windows result | Reading |
+|---|---:|---|
+| Unprimed process start to first menu | 186.11–4,597.83 ms (mean 1,115.26 ms) | One first-run outlier makes cold on-demand activation too slow for a held menu. |
+| Full warmup to bridge ready | 221.12–249.06 ms (mean 238.11 ms) | Runtime, engine/provider registry, and a synthetic real menu query finish before the user-visible query. |
+| First user-visible menu after warmup | 0.90–2.81 ms (mean 1.43 ms) | Three-file query measured after the one-file synthetic warm query. |
+| Warm menu | median 0.02–0.03 ms; p95 0.04–0.07 ms | 4-thread contention also had zero failed calls. |
+| Cold engine race | 115.28 ms for four concurrent callers; zero failures | Engine initialisation completed once and all callers returned. |
+
+The harness showed why both halves of the warmup matter. The product previously returned `E_PENDING` from a cold, non-blocking `GetState` without starting warmup, and `NobaShellWarm` initialized only the catalog. The measured approach is now implemented: `GetState` queues one `_beginthreadex` worker and returns `E_PENDING`; an interlocked state publishes readiness; an extra module reference and COM server lock keep the DLL loaded until the worker exits; and `NobaShellWarm` exercises the real menu-building path with a synthetic file selection, discarding the result without touching files or invoking commands. Native MSVC x64 Release build passed with zero warnings/errors; exports remain limited to `DllCanUnloadNow` and `DllGetClassObject`.
+
+Source verification: ShellBridge 34/34, architecture 188/188, then full Windows Release validation **1,046/1,046 across 12 suites**, zero skips, all phases passed, WinUI x64 zero warnings/errors (`artifacts/r13-windows-validation-20261122-192130.txt`). This closes G.1's Windows measurement and supports B1 with non-blocking warmup. It does **not** close package activation, isolation/Explorer visual acceptance, or G.2–G.10; current machine policy still blocks fresh AppX registration, and no policy change was attempted.
+
+### 22.2 Bundled .NET runtime and current Windows validation — 2026-11-22
+
+This addendum supersedes the earlier 22.1 validation count and runtime packaging details, while
+preserving its G.1 measurements. The current shipping payload uses SDK 10.0.404 and bundles .NET
+runtime 10.0.15 beside the ShellBridge runtime configuration and app-local hostfxr.dll. The native
+smoke probe loaded that hostfxr, initialized the bundled shared runtime, warmed ShellBridge, and
+queried the real menu builder. This proves the bridge can run without a machine-wide .NET install;
+it does not prove Explorer package activation or process isolation under dllhost.exe.
+
+Current Windows validation passed **1,050 tests across 12 suites**, with zero failures, errors or
+skips; all 18 phases passed and the WinUI x64 Release build had zero warnings/errors. Transcript:
+[artifacts/r13-windows-validation-20261122-203203.txt](../artifacts/r13-windows-validation-20261122-203203.txt).
+The bundled-runtime payload passed synthetic ZIP, 7Z, TAR, and GZIP create/test/list/extract checks
+with matching SHA-256 values. The unsigned MSI was admin-extracted (not installed); its image passed
+CLI, hostfxr/ShellBridge, and the same format smoke. The development-signed sparse MSIX passed
+SignTool verification, but was not registered or installed. Artifact hashes and the detailed scope
+are recorded in [docs/TRY_IT.md](TRY_IT.md).
+
+The sparse-package builder now accepts an explicit four-part package version, validates that each
+component is in the Windows package range, and passes it to the product CLI manifest generator. The
+0.5.1.0 DEV-signed version-override build and signature verification passed; this is build-only
+evidence, and the package was not registered or installed.
+
+The AppX policy remains HKLM\\SOFTWARE\\Policies\\Microsoft\\Windows\\Appx\\AllowAllTrustedApps=0.
+No policy change or package registration was attempted. Therefore this update closes neither E2 nor
+G.2–G.10, does not establish live Explorer menu behavior/isolation, and does not replace clean-machine
+MSI install/upgrade/uninstall acceptance. G.1 remains measured; package activation and manual
+Explorer acceptance remain **OPEN — BLOCKED BY ENVIRONMENT**.

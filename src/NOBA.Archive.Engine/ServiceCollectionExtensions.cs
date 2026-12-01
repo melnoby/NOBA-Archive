@@ -42,6 +42,7 @@ public static class ServiceCollectionExtensions
         // Runtime
         services.TryAddSingleton<IClock, SystemClock>();
         services.TryAddSingleton<IAppDataPathProvider>(_ => new AppDataPathProvider(options.AppDataRoot));
+        services.TryAddSingleton<PreviewSessionStore>();
         services.TryAddSingleton<IUpdateService, DisabledUpdateService>();
 
         // Security

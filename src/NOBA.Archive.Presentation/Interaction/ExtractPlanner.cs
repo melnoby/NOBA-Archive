@@ -86,7 +86,8 @@ public static class ExtractPlanner
         string? destination,
         ConflictPolicy policy,
         bool isRightToLeft,
-        string fontFamily)
+        string fontFamily,
+        string? archiveFolder = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(archiveDisplayName);
@@ -100,8 +101,11 @@ public static class ExtractPlanner
             Scope: selectionOnly ? text.ExtractScopeSelection : text.ExtractScopeAll,
             DestinationLabel: text.ExtractDestinationLabel,
             Destination: destination is { Length: > 0 } ? BidiText.IsolateAsLtr(destination) : null,
+            DestinationValue: destination,
             NoDestinationLabel: text.ExtractNoDestination,
             ChooseLabel: text.ExtractChooseDestination,
+            UseArchiveFolderLabel: text.ExtractHere,
+            ArchiveFolder: archiveFolder,
             ConflictLabel: text.ExtractConflictLabel,
             ConflictChoices: [.. Policies.Select(p => new ConflictChoice(p, NameOf(p, text)))],
             SelectedConflictIndex: IndexOf(policy),

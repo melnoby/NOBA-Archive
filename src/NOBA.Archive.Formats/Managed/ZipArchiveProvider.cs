@@ -107,7 +107,7 @@ public sealed class ZipArchiveProvider : IArchiveProvider
                 leaveOpen: true,
                 entryNameEncoding: naming.Encoding,
                 cancellationToken).ConfigureAwait(false);
-            return new ZipSession(archive, encrypted, naming);
+            return new ZipSession(archive, encrypted, naming, raw);
         }
         catch (InvalidDataException ex)
         {
@@ -164,6 +164,7 @@ internal sealed class ZipSession : IArchiveSession
     private readonly ZipArchive _archive;
     private readonly IReadOnlySet<string> _encryptedNames;
     private readonly Dictionary<string, ZipArchiveEntry> _byRawPath = new(StringComparer.Ordinal);
+    private readonly Dictionary<ZipArchiveEntry, uint> _crcByEntry = [];
 
     /// <summary>How the entry names were decoded, so the UI can say so and offer to reinterpret.</summary>
     public ZipNameEncodingChoice Naming { get; }
@@ -180,7 +181,11 @@ internal sealed class ZipSession : IArchiveSession
         Naming.CodePage,
         Naming.IsGuess);
 
-    public ZipSession(ZipArchive archive, IReadOnlySet<string> encryptedNames, ZipNameEncodingChoice naming)
+    public ZipSession(
+        ZipArchive archive,
+        IReadOnlySet<string> encryptedNames,
+        ZipNameEncodingChoice naming,
+        IReadOnlyList<ZipRawEntry> rawEntries)
     {
         _archive = archive;
         _encryptedNames = encryptedNames;
@@ -191,9 +196,22 @@ internal sealed class ZipSession : IArchiveSession
         long uncompressed = 0;
         long compressed = 0;
 
-        foreach (var entry in archive.Entries)
+        for (var index = 0; index < archive.Entries.Count; index++)
         {
+            var entry = archive.Entries[index];
             _byRawPath[entry.FullName] = entry;
+            if (index < rawEntries.Count)
+            {
+                var raw = rawEntries[index];
+                var decodedName = raw.DeclaresUtf8
+                    ? Encoding.UTF8.GetString(raw.RawName)
+                    : naming.Encoding.GetString(raw.RawName);
+                if (string.Equals(decodedName, entry.FullName, StringComparison.Ordinal))
+                {
+                    _crcByEntry[entry] = raw.Crc32;
+                }
+            }
+
             if (IsDirectoryEntry(entry))
             {
                 directories++;
@@ -341,6 +359,7 @@ internal sealed class ZipSession : IArchiveSession
             UncompressedSize = ByteSize.FromBytes(Math.Max(0, entry.Length)),
             CompressedSize = ByteSize.FromBytes(Math.Max(0, entry.CompressedLength)),
             Modified = entry.LastWriteTime,
+            Crc32 = _crcByEntry.TryGetValue(entry, out var crc32) ? crc32 : null,
             IsEncrypted = _encryptedNames.Contains(raw),
         };
     }

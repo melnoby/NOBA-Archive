@@ -19,7 +19,7 @@ Option 3, with the split drawn on capability rather than on format name:
 
 - **Managed** (`System.IO.Compression` + SharpCompress 0.50.x, MIT): ZIP read and unencrypted ZIP
   create/update; TAR, GZIP, BZIP2 create and extract; XZ and LZip read.
-- **Native `7z.dll` 26.02** (LGPL-2.1+): 7Z create/extract/update, **encrypted ZIP creation**
+- **Native `7z.dll` 26.05** (LGPL-2.1+), vendored per supported Windows architecture: 7Z create/extract/update, **encrypted ZIP creation**
   (no managed library writes WinZip-AES), XZ creation, RAR extraction, multi-volume 7Z, solid mode,
   7Z filename encryption, and the read-only bonus tier.
 

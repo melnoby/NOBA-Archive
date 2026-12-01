@@ -29,16 +29,16 @@ public sealed record ConflictDecision(ConflictAction Action, bool ApplyToAll)
     public static ConflictDecision All(ConflictAction action) => new(action, true);
 }
 
-/// <summary>How link entries in an archive are treated. "Always create" is deliberately absent.</summary>
+/// <summary>How link entries in an archive are treated. Link creation is unsupported; entries are currently refused.</summary>
 public enum LinkPolicy
 {
     /// <summary>Never materialise a link. The default (THREAT_MODEL.md T2).</summary>
     Never = 0,
 
-    /// <summary>Create only when the target provably resolves inside the destination.</summary>
+    /// <summary>Reserved for possible future safe creation; currently link entries are refused.</summary>
     WhenInsideDestination,
 
-    /// <summary>Ask the user for each link entry.</summary>
+    /// <summary>Reserved for possible future interactive handling; currently link entries are refused.</summary>
     Ask,
 }
 

@@ -40,6 +40,19 @@ public sealed class WindowsExtractionPlatform : IExtractionPlatform
         }
     }
 
+    public string? GetFinalPathForDirectoryOrNull(string directoryPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        try
+        {
+            return WindowsPathVerifier.GetFinalPath(directoryPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Reads the <c>Zone.Identifier</c> alternate data stream. Note the asymmetry with entry names:
     /// an ADS we create on a validated path is the mechanism SmartScreen relies on, whereas an ADS

@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
+using System.IO;
 using Microsoft.Win32.SafeHandles;
 
 namespace NOBA.Archive.Windows;
@@ -57,6 +58,27 @@ public static class WindowsPathVerifier
         }
 
         return StripExtendedPrefix(new string(buffer, 0, (int)length));
+    }
+
+    /// <summary>Returns the canonical path Windows resolves for an existing directory.</summary>
+    public static string GetFinalPath(string directoryPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        using var handle = NativeMethods.CreateFile(
+            Path.GetFullPath(directoryPath),
+            0,
+            0x0000_0001 | 0x0000_0002 | 0x0000_0004,
+            0,
+            NativeMethods.OPEN_EXISTING,
+            NativeMethods.FILE_FLAG_BACKUP_SEMANTICS,
+            0);
+
+        if (handle.IsInvalid)
+        {
+            throw new IOException("Could not open the directory to resolve its final path.", Marshal.GetLastWin32Error());
+        }
+
+        return GetFinalPath(handle);
     }
 
     internal static string StripExtendedPrefix(string path)

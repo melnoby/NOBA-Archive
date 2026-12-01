@@ -13,7 +13,7 @@
 | Windows SDK 10.0.22621.0+ | Manifest, packaging, interop |
 | Developer Mode enabled | Sparse-package deployment during development |
 | WiX Toolset v6/v7 (`WixToolset.Sdk`) | Installer (Phase 9) |
-| 7-Zip 26.02 `7z.dll` (x64) | Placed in `src/NOBA.Archive.App/native/x64/` by `scripts/fetch-native.ps1` |
+| 7-Zip 26.05 `7z.dll` (Windows x64 and ARM64) | Vendored as replaceable binaries under `native/<architecture>/`; source URLs and SHA-256 values are in `installer/native-manifest.json` |
 
 > **What builds where.** The engine projects target `net10.0` and build and test on any OS, which is
 > deliberate: it is what makes the engine genuinely embeddable and lets the unit suites run on any CI

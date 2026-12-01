@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Actions;
@@ -83,25 +84,32 @@ public static class ShellBridgeExports
     }
 
     /// <summary>
-    /// Warms the runtime and the engine without answering anything.
+    /// Warms the runtime, engine, and real menu-building path without invoking an action.
     /// </summary>
     /// <remarks>
-    /// <c>GetState</c> returns <c>E_PENDING</c> when the CLR is cold and <c>fOkToBeSlow</c> is FALSE,
-    /// and the shell re-asks on a background thread (plan section 0.2). This is what the adapter calls
-    /// on that background thread. It answers no query, so a warm-up can never draw a menu.
+    /// The adapter queues this on a worker after a cold, non-blocking <c>GetState</c> returns
+    /// <c>E_PENDING</c>. The synthetic menu query exercises <c>ShellMenuBuilder</c> and is discarded;
+    /// it never invokes an archive action or touches a file.
     /// </remarks>
     [UnmanagedCallersOnly(EntryPoint = "NobaShellWarm")]
     public static int NobaShellWarm()
     {
         try
         {
-            _ = Catalog.Value;
-            return Ok;
+            return WarmCore() ? Ok : Failed;
         }
         catch (Exception)
         {
             return Failed;
         }
+    }
+
+    internal static bool WarmCore()
+    {
+        const string warmMenuRequest = """{"kind":"menu","items":[{"path":"C:\\NOBA-Warmup.bin","isDirectory":false}]}""";
+        var response = Handle(warmMenuRequest);
+        using var document = JsonDocument.Parse(response);
+        return document.RootElement.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True;
     }
 
     /// <summary>

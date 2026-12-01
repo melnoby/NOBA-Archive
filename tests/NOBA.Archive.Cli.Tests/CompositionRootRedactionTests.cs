@@ -4,6 +4,7 @@ using NOBA.Archive.Cli.Commands;
 using NOBA.Archive.Infrastructure.Logging;
 using NOBA.Archive.Security;
 using NOBA.Archive.TestKit.Fakes;
+using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
 namespace NOBA.Archive.Cli.Tests;
@@ -25,9 +26,11 @@ public sealed class CompositionRootRedactionTests
     public async Task The_real_cli_composition_root_redacts_a_sink_it_did_not_know_about()
     {
         var sink = new RecordingLoggerProvider();
+        using var appData = new TempDirectory("cli-redaction-appdata");
 
         await using var services = CliApplication.CreateHostServices(
-            configureLogging: builder => builder.Services.AddSingleton<ILoggerProvider>(sink));
+            configureLogging: builder => builder.Services.AddSingleton<ILoggerProvider>(sink),
+            appDataRoot: appData.Path);
 
         var logger = services.GetRequiredService<ILoggerFactory>().CreateLogger("composition-root-test");
 
@@ -51,12 +54,13 @@ public sealed class CompositionRootRedactionTests
     {
         var sinkA = new RecordingLoggerProvider();
         var sinkB = new RecordingLoggerProvider();
+        using var appData = new TempDirectory("cli-redaction-appdata");
 
         await using var services = CliApplication.CreateHostServices(configureLogging: builder =>
         {
             builder.Services.AddSingleton<ILoggerProvider>(sinkA);
             builder.Services.AddSingleton<ILoggerProvider>(sinkB);
-        });
+        }, appDataRoot: appData.Path);
 
         var providers = services.GetServices<ILoggerProvider>().ToList();
 

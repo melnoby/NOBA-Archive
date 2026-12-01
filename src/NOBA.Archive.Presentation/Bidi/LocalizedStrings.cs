@@ -1,3 +1,5 @@
+using NOBA.Archive.Core.Primitives;
+
 namespace NOBA.Archive.Presentation.Bidi;
 
 /// <summary>
@@ -56,11 +58,43 @@ public sealed class LocalizedStrings
     // Browse
     public string OpenArchive => this["browse.open"];
 
+    public string OpenWithEncoding => this["browse.openWithEncoding"];
+
+    public string EncodingArabic1256 => this["browse.encodingArabic1256"];
+
+    public string EncodingWestern1252 => this["browse.encodingWestern1252"];
+
+    public string EncodingDos437 => this["browse.encodingDos437"];
+
     public string ExtractAll => this["browse.extractAll"];
 
     public string ExtractSelected => this["browse.extractSelected"];
 
     public string TestArchive => this["browse.test"];
+
+    public string PreviewOpenFailedTitle => this["browse.previewOpenFailedTitle"];
+
+    public string PreviewOpenFailedBody => this["browse.previewOpenFailedBody"];
+
+    public string PreviewClose => this["browse.previewClose"];
+
+    public string CompareArchives => this["browse.compareArchives"];
+
+    public string CompareSummary => this["browse.compareSummary"];
+
+    public string CompareMethod => this["browse.compareMethod"];
+
+    public string CompareAdded => this["browse.compareAdded"];
+
+    public string CompareRemoved => this["browse.compareRemoved"];
+
+    public string CompareModified => this["browse.compareModified"];
+
+    public string CompareUnchanged => this["browse.compareUnchanged"];
+
+    public string CompareFailedTitle => this["browse.compareFailedTitle"];
+
+    public string CompareFailedBody => this["browse.compareFailedBody"];
 
     public string SearchPlaceholder => this["browse.searchPlaceholder"];
 
@@ -77,6 +111,12 @@ public sealed class LocalizedStrings
     public string ColumnModified => this["column.modified"];
 
     public string BlockedLabel => this["state.blocked"];
+
+    public string RejectionReason(PathRejectionReason reason)
+    {
+        var value = Enum.IsDefined(reason) ? reason : PathRejectionReason.None;
+        return this[$"security.path.{value}"];
+    }
 
     public string EncryptedLabel => this["state.encrypted"];
 
@@ -160,6 +200,10 @@ public sealed class LocalizedStrings
 
     public string CreateLevel => this["create.level"];
 
+    public string CreateProfile => this["create.profile"];
+
+    public string CreateExactLevel => this["create.exactLevel"];
+
     /// <summary>The four compression profiles, named for what a person is choosing between.</summary>
     public string ProfileFast => this["create.profile.fast"];
 
@@ -168,6 +212,8 @@ public sealed class LocalizedStrings
     public string ProfileMaximum => this["create.profile.maximum"];
 
     public string ProfileSmallest => this["create.profile.smallest"];
+
+    public string ProfileCustom => this["create.profile.custom"];
 
     public string CreateSolid => this["create.solid"];
 
@@ -371,6 +417,8 @@ public sealed class LocalizedStrings
 
     public string ExtractChooseDestination => this["extract.choose"];
 
+    public string ExtractHere => this["extract.here"];
+
     public string ExtractNoDestination => this["extract.noDestination"];
 
     public string ExtractConflictLabel => this["extract.conflict"];
@@ -424,6 +472,28 @@ public sealed class LocalizedStrings
     /// <summary>Why a nav item is dark: the feature is not built, and the UI says so rather than lying.</summary>
     public string NotBuiltYet => this["nav.notBuilt"];
 
+    public string SettingsTitle => this["settings.title"];
+
+    public string SettingsDescription => this["settings.description"];
+
+    public string SettingsNativeLibraryWarning => this["settings.nativeLibraryWarning"];
+
+    public string SettingsLanguage => this["settings.language"];
+
+    public string SettingsTheme => this["settings.theme"];
+
+    public string SettingsThemeDark => this["settings.theme.dark"];
+
+    public string SettingsThemeLight => this["settings.theme.light"];
+
+    public string SettingsThemeSystem => this["settings.theme.system"];
+
+    public string SettingsDefaultFormat => this["settings.defaultFormat"];
+
+    public string SettingsDefaultProfile => this["settings.defaultProfile"];
+
+    public string SettingsSaveFailed => this["settings.saveFailed"];
+
 
     private static readonly Dictionary<string, string> ArabicValues = new(StringComparer.Ordinal)
     {
@@ -432,12 +502,39 @@ public sealed class LocalizedStrings
         ["nav.create"] = "إنشاء",
         ["nav.operations"] = "العمليات",
         ["nav.settings"] = "الإعدادات",
+        ["settings.title"] = "الإعدادات",
+        ["settings.description"] = "اختر اللغة والمظهر المستخدمين في NOBA Archive.",
+        ["settings.nativeLibraryWarning"] = "تحذير: تعذّر التحقق من مكتبة 7-Zip المرفقة أو لا تطابق بيانها. سيواصل التطبيق استخدامها. التفاصيل:",
+        ["settings.language"] = "اللغة",
+        ["settings.theme"] = "المظهر",
+        ["settings.theme.dark"] = "داكن",
+        ["settings.theme.light"] = "فاتح",
+        ["settings.theme.system"] = "حسب النظام",
+        ["settings.defaultFormat"] = "صيغة الأرشيف الافتراضية",
+        ["settings.defaultProfile"] = "مستوى الضغط الافتراضي",
+        ["settings.saveFailed"] = "تعذّر حفظ الإعدادات. ستبقى اختياراتك سارية حتى إغلاق التطبيق.",
         ["action.toggleTheme"] = "تبديل السمة",
         ["action.toggleLanguage"] = "English",
         ["browse.open"] = "فتح أرشيف",
+        ["browse.openWithEncoding"] = "فتح بترميز أسماء بديل",
+        ["browse.encodingArabic1256"] = "العربية (Windows-1256)",
+        ["browse.encodingWestern1252"] = "غربي (Windows-1252)",
+        ["browse.encodingDos437"] = "ترميز DOS (437)",
         ["browse.extractAll"] = "استخراج الكل",
         ["browse.extractSelected"] = "استخراج المحدد",
         ["browse.test"] = "فحص",
+        ["browse.previewOpenFailedTitle"] = "تعذّر فتح الملف",
+        ["browse.previewOpenFailedBody"] = "تعذّر استخراج الملف أو فتحه في التطبيق المرتبط به.",
+        ["browse.compareArchives"] = "مقارنة أرشيفين",
+        ["browse.compareSummary"] = "النتائج: مضاف / محذوف / معدّل / دون تغيير",
+        ["browse.compareMethod"] = "مقارنة البيانات الوصفية؛ يُستخدم CRC عند توفره. لا يتم استخراج الملفات.",
+        ["browse.compareAdded"] = "مضاف",
+        ["browse.compareRemoved"] = "محذوف",
+        ["browse.compareModified"] = "معدّل",
+        ["browse.compareUnchanged"] = "دون تغيير",
+        ["browse.compareFailedTitle"] = "تعذّرت مقارنة الأرشيفين",
+        ["browse.compareFailedBody"] = "تعذّر فتح أحد الأرشيفين أو قراءة محتوياته.",
+        ["browse.previewClose"] = "إغلاق",
         ["browse.searchPlaceholder"] = "ابحث في الأرشيف",
         ["browse.emptyTitle"] = "لا يوجد أرشيف مفتوح",
         ["browse.emptyBody"] = "افتح أرشيفًا بصيغة \u2066ZIP / 7Z / RAR\u2069، أو أفلته هنا.",
@@ -446,6 +543,21 @@ public sealed class LocalizedStrings
         ["column.packed"] = "المضغوط",
         ["column.modified"] = "التعديل",
         ["state.blocked"] = "مرفوض",
+        ["security.path.None"] = "تعذّر تحديد سبب الرفض.",
+        ["security.path.Empty"] = "اسم المسار فارغ.",
+        ["security.path.TraversalSegment"] = "يحاول المسار الخروج من مجلد الاستخراج.",
+        ["security.path.RootedPath"] = "المسار يحدد موقعًا كاملًا خارج الأرشيف.",
+        ["security.path.DriveRelativePath"] = "المسار يبدأ باسم محرك وقد يخرج من مجلد الاستخراج.",
+        ["security.path.UncPath"] = "المسار يشير إلى مشاركة شبكة.",
+        ["security.path.DevicePath"] = "المسار يشير إلى جهاز أو مسار نظام خاص.",
+        ["security.path.AlternateDataStream"] = "الاسم يحتوي على تدفق بيانات بديل في Windows.",
+        ["security.path.ControlCharacter"] = "الاسم يحتوي على أحرف تحكم غير مسموح بها.",
+        ["security.path.TooDeep"] = "المسار يتجاوز الحد المسموح لعمق المجلدات.",
+        ["security.path.TooLong"] = "المسار يتجاوز الحد المسموح للطول.",
+        ["security.path.EscapesDestination"] = "المسار يؤدي إلى الكتابة خارج مجلد الاستخراج.",
+        ["security.path.InvalidCharacter"] = "الاسم يحتوي على أحرف غير مسموح بها.",
+        ["security.path.LinkRefused"] = "رُفض الرابط داخل الأرشيف لحماية الملفات.",
+        ["security.path.HandleVerificationFailed"] = "تعذّر التحقق من أن وجهة الملف آمنة.",
         ["state.encrypted"] = "مشفَّر",
         ["warning.guessedEncoding"] = "ترميز الأسماء مُخمَّن — قد تظهر الأسماء خطأ.",
         ["browse.rename"] = "إعادة تسمية",
@@ -484,10 +596,13 @@ public sealed class LocalizedStrings
         ["create.title"] = "إنشاء أرشيف",
         ["create.format"] = "الصيغة",
         ["create.level"] = "مستوى الضغط",
+        ["create.profile"] = "الإعداد المسبق",
+        ["create.exactLevel"] = "المستوى الدقيق (0–9)",
         ["create.profile.fast"] = "سريع",
         ["create.profile.balanced"] = "متوازن",
         ["create.profile.maximum"] = "أقصى ضغط",
         ["create.profile.smallest"] = "أصغر حجم",
+        ["create.profile.custom"] = "مخصص",
         ["create.solid"] = "ضغط صلب",
         ["create.encrypt"] = "تشفير المحتوى",
         ["create.encryptNames"] = "تشفير أسماء الملفات",
@@ -581,6 +696,7 @@ public sealed class LocalizedStrings
         ["extract.scope.selection"] = "الملفات المحددة",
         ["extract.destination"] = "الوجهة",
         ["extract.choose"] = "اختيار مجلد",
+        ["extract.here"] = "استخراج هنا",
         ["extract.noDestination"] = "لم يُختَر مجلد بعد",
         ["extract.conflict"] = "عند وجود ملف بنفس الاسم",
         ["extract.conflict.ask"] = "اسألني في كل مرة",
@@ -615,12 +731,39 @@ public sealed class LocalizedStrings
         ["nav.create"] = "Create",
         ["nav.operations"] = "Operations",
         ["nav.settings"] = "Settings",
+        ["settings.title"] = "Settings",
+        ["settings.description"] = "Choose the language and appearance used across NOBA Archive.",
+        ["settings.nativeLibraryWarning"] = "Warning: the bundled 7-Zip library could not be verified or does not match its manifest. The app will keep using it. Details:",
+        ["settings.language"] = "Language",
+        ["settings.theme"] = "Appearance",
+        ["settings.theme.dark"] = "Dark",
+        ["settings.theme.light"] = "Light",
+        ["settings.theme.system"] = "Use system setting",
+        ["settings.defaultFormat"] = "Default archive format",
+        ["settings.defaultProfile"] = "Default compression profile",
+        ["settings.saveFailed"] = "Settings could not be saved. Your choices remain active until the app closes.",
         ["action.toggleTheme"] = "Switch theme",
         ["action.toggleLanguage"] = "العربية",
         ["browse.open"] = "Open archive",
+        ["browse.openWithEncoding"] = "Open with a name encoding",
+        ["browse.encodingArabic1256"] = "Arabic (Windows-1256)",
+        ["browse.encodingWestern1252"] = "Western (Windows-1252)",
+        ["browse.encodingDos437"] = "DOS code page (437)",
         ["browse.extractAll"] = "Extract all",
         ["browse.extractSelected"] = "Extract selected",
         ["browse.test"] = "Test",
+        ["browse.previewOpenFailedTitle"] = "Could not open the file",
+        ["browse.previewOpenFailedBody"] = "The file could not be extracted or opened in its associated app.",
+        ["browse.compareArchives"] = "Compare archives",
+        ["browse.compareSummary"] = "Counts: added / removed / modified / unchanged",
+        ["browse.compareMethod"] = "Metadata comparison; CRC is used when available. No files are extracted.",
+        ["browse.compareAdded"] = "Added",
+        ["browse.compareRemoved"] = "Removed",
+        ["browse.compareModified"] = "Modified",
+        ["browse.compareUnchanged"] = "Unchanged",
+        ["browse.compareFailedTitle"] = "Could not compare archives",
+        ["browse.compareFailedBody"] = "One archive could not be opened or its entries could not be read.",
+        ["browse.previewClose"] = "Close",
         ["browse.searchPlaceholder"] = "Search this archive",
         ["browse.emptyTitle"] = "No archive open",
         ["browse.emptyBody"] = "Open a ZIP, 7Z or RAR archive, or drop one here.",
@@ -629,6 +772,21 @@ public sealed class LocalizedStrings
         ["column.packed"] = "Packed",
         ["column.modified"] = "Modified",
         ["state.blocked"] = "Blocked",
+        ["security.path.None"] = "The reason for refusing this entry is unavailable.",
+        ["security.path.Empty"] = "The entry path is empty.",
+        ["security.path.TraversalSegment"] = "The path attempts to leave the extraction folder.",
+        ["security.path.RootedPath"] = "The path names an absolute location outside the archive.",
+        ["security.path.DriveRelativePath"] = "The path starts with a drive and could leave the extraction folder.",
+        ["security.path.UncPath"] = "The path points to a network share.",
+        ["security.path.DevicePath"] = "The path points to a device or special system location.",
+        ["security.path.AlternateDataStream"] = "The name contains a Windows alternate data stream.",
+        ["security.path.ControlCharacter"] = "The name contains characters that cannot be used safely.",
+        ["security.path.TooDeep"] = "The path exceeds the allowed folder depth.",
+        ["security.path.TooLong"] = "The path exceeds the allowed length.",
+        ["security.path.EscapesDestination"] = "The path would write outside the extraction folder.",
+        ["security.path.InvalidCharacter"] = "The name contains characters that are not allowed.",
+        ["security.path.LinkRefused"] = "The archive link was refused to protect files.",
+        ["security.path.HandleVerificationFailed"] = "The file destination could not be verified as safe.",
         ["state.encrypted"] = "Encrypted",
         ["warning.guessedEncoding"] = "Entry names were decoded by guesswork and may be wrong.",
         ["browse.rename"] = "Rename",
@@ -667,10 +825,13 @@ public sealed class LocalizedStrings
 ["create.title"] = "Create archive",
         ["create.format"] = "Format",
         ["create.level"] = "Compression level",
+        ["create.profile"] = "Preset",
+        ["create.exactLevel"] = "Exact level (0–9)",
         ["create.profile.fast"] = "Fast",
         ["create.profile.balanced"] = "Balanced",
         ["create.profile.maximum"] = "Maximum compression",
         ["create.profile.smallest"] = "Smallest size",
+        ["create.profile.custom"] = "Custom level",
         ["create.solid"] = "Solid compression",
         ["create.encrypt"] = "Encrypt contents",
         ["create.encryptNames"] = "Encrypt file names",
@@ -764,6 +925,7 @@ public sealed class LocalizedStrings
         ["extract.scope.selection"] = "Selected files",
         ["extract.destination"] = "Destination",
         ["extract.choose"] = "Choose folder",
+        ["extract.here"] = "Extract here",
         ["extract.noDestination"] = "No folder chosen yet",
         ["extract.conflict"] = "If a file is already there",
         ["extract.conflict.ask"] = "Ask me each time",

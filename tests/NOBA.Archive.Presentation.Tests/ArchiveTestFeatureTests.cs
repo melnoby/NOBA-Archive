@@ -179,7 +179,7 @@ public sealed class ArchiveTestFeatureTests
         var model = new BrowseViewModel(workspace);
         Assert.False(model.CanTest, "no archive is open yet");
 
-        await model.OpenAsync("a.zip");
+        await model.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
         Assert.False(model.CanTest, "this format declares no Test capability");
     }
 
@@ -192,7 +192,7 @@ public sealed class ArchiveTestFeatureTests
         Assert.True(model.CanTest);
         Assert.False(model.HasTestResult);
 
-        var result = await model.TestAsync();
+        var result = await model.TestAsync(Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.True(model.HasTestResult);
@@ -213,12 +213,12 @@ public sealed class ArchiveTestFeatureTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(ArchiveFormat.SevenZip) };
         var model = new BrowseViewModel(workspace);
-        await model.OpenAsync("a.7z");
+        await model.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
         workspace.TestFailure = new ArchiveOperationException(
             ArchiveError.Create(ArchiveErrorCode.IoFailure, "The file is locked.", "a.7z"));
 
-        var result = await model.TestAsync();
+        var result = await model.TestAsync(Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(result);
         Assert.Equal(ArchiveTestStatus.UnknownError, result!.Status);
@@ -232,10 +232,10 @@ public sealed class ArchiveTestFeatureTests
     public async Task Opening_another_archive_retires_the_verdict()
     {
         var model = await Opened(ArchiveTestResult.Valid(3));
-        await model.TestAsync();
+        await model.TestAsync(Xunit.TestContext.Current.CancellationToken);
         Assert.True(model.HasTestResult);
 
-        await model.OpenAsync("b.7z");
+        await model.OpenAsync("b.7z", Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(model.HasTestResult);
     }

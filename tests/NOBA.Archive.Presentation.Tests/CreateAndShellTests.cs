@@ -141,6 +141,24 @@ public sealed class CreateAndShellTests
 
         vm.Level = new CompressionLevel(3);
         Assert.Equal(CompressionProfile.Custom, vm.Profile);
+        Assert.Equal("Custom level", CreateOptionsViewModel.NameOf(vm.Profile, LocalizedStrings.For(UiLanguage.English)));
+        Assert.Equal(4, CreateOptionsViewModel.IndexOfProfile(vm.Profile));
+        Assert.Equal(new CompressionLevel(3), vm.Build().Level);
+    }
+
+    [Fact]
+    public void Every_numeric_compression_level_is_preserved_as_custom()
+    {
+        var vm = new CreateOptionsViewModel(new FakeWorkspace()) { Format = ArchiveFormat.SevenZip };
+
+        for (var value = CompressionLevel.MinValue; value <= CompressionLevel.MaxValue; value++)
+        {
+            var expected = new CompressionLevel(value);
+            vm.Level = expected;
+
+            Assert.Equal(CompressionProfile.Custom, vm.Profile);
+            Assert.Equal(expected, vm.Build().Level);
+        }
     }
 
     /// <summary>UI-027: encryption drives the password field.</summary>

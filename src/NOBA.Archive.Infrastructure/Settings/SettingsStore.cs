@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using NOBA.Archive.Core.Abstractions;
+using NOBA.Archive.Core.Primitives;
 
 namespace NOBA.Archive.Infrastructure.Settings;
 
@@ -73,6 +74,13 @@ public sealed class SettingsStore
                 var migrated = SettingsMigrator.Migrate(node, out var steps);
                 var settings = migrated.Deserialize<NobaSettings>(SerializerOptions)
                     ?? throw new JsonException("The settings file deserialised to null.");
+                settings = settings with
+                {
+                    DefaultCompressionLevel = Math.Clamp(
+                        settings.DefaultCompressionLevel,
+                        CompressionLevel.MinValue,
+                        CompressionLevel.MaxValue),
+                };
 
                 if (steps > 0)
                 {

@@ -6,6 +6,7 @@ using NOBA.Archive.Cli.Commands;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Engine;
+using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
 namespace NOBA.Archive.Parity.Tests;
@@ -39,7 +40,8 @@ public sealed class ParityFoundationTests
     public async Task Both_surfaces_resolve_the_same_engine_implementations()
     {
         await using var host = CreateEmbeddingHostServices();
-        await using var cli = CliApplication.CreateHostServices();
+        using var appData = new TempDirectory("parity-cli-appdata");
+        await using var cli = CliApplication.CreateHostServices(appDataRoot: appData.Path);
 
         AssertSameImplementation<IPathPolicy>(host, cli);
         AssertSameImplementation<IResourceGuard>(host, cli);
@@ -68,7 +70,8 @@ public sealed class ParityFoundationTests
         var destination = Path.Combine(Path.GetTempPath(), "noba-parity");
 
         await using var host = CreateEmbeddingHostServices();
-        await using var cli = CliApplication.CreateHostServices();
+        using var appData = new TempDirectory("parity-cli-appdata");
+        await using var cli = CliApplication.CreateHostServices(appDataRoot: appData.Path);
 
         var hostVerdict = host.GetRequiredService<IPathPolicy>()
             .Validate(rawEntryPath, destination, IllegalNamePolicy.Sanitize);
@@ -94,7 +97,8 @@ public sealed class ParityFoundationTests
 
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        var exitCode = await new CliApplication(stdout, stderr)
+        using var appData = new TempDirectory("parity-formats-appdata");
+        var exitCode = await new CliApplication(stdout, stderr, appDataRoot: appData.Path)
             .RunAsync(["formats", "--json"], CancellationToken.None);
 
         Assert.Equal(ExitCode.Success, exitCode);
@@ -118,7 +122,8 @@ public sealed class ParityFoundationTests
     public async Task Both_surfaces_are_configured_to_never_prompt()
     {
         await using var host = CreateEmbeddingHostServices();
-        await using var cli = CliApplication.CreateHostServices();
+        using var appData = new TempDirectory("parity-cli-appdata");
+        await using var cli = CliApplication.CreateHostServices(appDataRoot: appData.Path);
 
         Assert.True(host.GetRequiredService<NobaArchiveEngineOptions>().Headless);
         Assert.True(cli.GetRequiredService<NobaArchiveEngineOptions>().Headless);

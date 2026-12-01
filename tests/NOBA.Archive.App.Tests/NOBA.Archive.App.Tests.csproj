@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>NOBA.Archive.App.Tests</RootNamespace>
+    <Platforms>x64;AnyCPU</Platforms>
+    <NobaTestProject>true</NobaTestProject>
+    <NobaUsesExtensions>true</NobaUsesExtensions>
+    <!-- The test host has no package resources; avoid requiring Visual Studio's Appx task assemblies. -->
+    <EnableCoreMrtTooling>false</EnableCoreMrtTooling>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\NOBA.Archive.TestKit\NOBA.Archive.TestKit.csproj" />
+    <ProjectReference Include="..\..\src\NOBA.Archive.App\NOBA.Archive.App.csproj" />
+  </ItemGroup>
+</Project>

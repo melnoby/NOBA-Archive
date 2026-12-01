@@ -26,10 +26,10 @@ public sealed class RoundTripTests
         var source = BuildSourceTree(sandbox);
 
         await using var engine = new EngineFixture();
-        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(4, created.EntriesAdded);
 
-        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"));
+        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Empty(outcome.Blocked);
         Assert.Equal(4, outcome.EntriesWritten);
 
@@ -48,15 +48,15 @@ public sealed class RoundTripTests
         using var sandbox = new TempDirectory("INT-002");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, fileName), "content", Encoding.UTF8);
+        await File.WriteAllTextAsync(Path.Combine(source, fileName), "content", Encoding.UTF8, Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
-        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"));
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var extracted = Path.Combine(sandbox.Combine("dest"), "source", fileName);
         Assert.True(File.Exists(extracted), $"'{fileName}' did not come back under its own name.");
-        Assert.Equal("content", await File.ReadAllTextAsync(extracted, Encoding.UTF8));
+        Assert.Equal("content", await File.ReadAllTextAsync(extracted, Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>INT-003: a zero-byte file is a file, not an absence.</summary>
@@ -66,11 +66,11 @@ public sealed class RoundTripTests
         using var sandbox = new TempDirectory("INT-003");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllBytesAsync(Path.Combine(source, "empty.bin"), []);
+        await File.WriteAllBytesAsync(Path.Combine(source, "empty.bin"), [], Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
-        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"));
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var extracted = Path.Combine(sandbox.Combine("dest"), "source", "empty.bin");
         Assert.True(File.Exists(extracted));
@@ -91,15 +91,15 @@ public sealed class RoundTripTests
         // 5 MB + 7 bytes: deliberately not a multiple of the 1 MB copy buffer.
         var payload = HostileArchiveTests.CompressibleBytes((5 * 1024 * 1024) + 7);
         var path = Path.Combine(source, "large.bin");
-        await File.WriteAllBytesAsync(path, payload);
+        await File.WriteAllBytesAsync(path, payload, Xunit.TestContext.Current.CancellationToken);
         var expected = Convert.ToHexString(SHA256.HashData(payload));
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
-        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"));
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var extracted = Path.Combine(sandbox.Combine("dest"), "source", "large.bin");
-        var actual = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(extracted)));
+        var actual = Convert.ToHexString(SHA256.HashData(await File.ReadAllBytesAsync(extracted, Xunit.TestContext.Current.CancellationToken)));
         Assert.Equal(expected, actual);
     }
 
@@ -110,12 +110,10 @@ public sealed class RoundTripTests
         using var sandbox = new TempDirectory("INT-005");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(
-            Path.Combine(source, "repetitive.txt"),
-            string.Concat(Enumerable.Repeat("the same line over and over\n", 20_000)));
+        await File.WriteAllTextAsync(Path.Combine(source, "repetitive.txt"), string.Concat(Enumerable.Repeat("the same line over and over\n", 20_000)), Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(
             created.ArchiveSize.Bytes < created.BytesRead.Bytes / 10,
@@ -130,14 +128,14 @@ public sealed class RoundTripTests
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
         var path = Path.Combine(source, "dated.txt");
-        await File.WriteAllTextAsync(path, "content");
+        await File.WriteAllTextAsync(path, "content", Xunit.TestContext.Current.CancellationToken);
 
         var stamp = new DateTime(2021, 6, 15, 10, 30, 00, DateTimeKind.Local);
         File.SetLastWriteTime(path, stamp);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
-        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"));
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var extracted = File.GetLastWriteTime(Path.Combine(sandbox.Combine("dest"), "source", "dated.txt"));
         Assert.True(
@@ -153,12 +151,12 @@ public sealed class RoundTripTests
         var source = BuildSourceTree(sandbox);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var misnamed = sandbox.Combine("archive.docx");
         File.Move(sandbox.Combine("out.zip"), misnamed);
 
-        var listing = await engine.ListAsync(misnamed);
+        var listing = await engine.ListAsync(misnamed, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(ArchiveFormat.Zip, listing.Format);
         Assert.Equal(4, listing.Entries.Count);
     }
@@ -173,34 +171,31 @@ public sealed class RoundTripTests
         using var sandbox = new TempDirectory("INT-008");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "file.txt"), "from archive");
+        await File.WriteAllTextAsync(Path.Combine(source, "file.txt"), "from archive", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture(policy);
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var destination = sandbox.Combine("dest");
         var existing = Path.Combine(destination, "source", "file.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
-        await File.WriteAllTextAsync(existing, "already here");
+        await File.WriteAllTextAsync(existing, "already here", Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.ExtractAsync(
-            sandbox.Combine("out.zip"),
-            destination,
-            b => b.With(o => o with { ConflictPolicy = policy }));
+        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), destination, b => b.With(o => o with { ConflictPolicy = policy }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         switch (policy)
         {
             case ConflictPolicy.Skip:
                 Assert.Equal(1, outcome.EntriesSkipped);
-                Assert.Equal("already here", await File.ReadAllTextAsync(existing));
+                Assert.Equal("already here", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
                 break;
             case ConflictPolicy.Overwrite:
                 Assert.Equal(1, outcome.EntriesWritten);
-                Assert.Equal("from archive", await File.ReadAllTextAsync(existing));
+                Assert.Equal("from archive", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
                 break;
             case ConflictPolicy.Rename:
                 Assert.Equal(1, outcome.EntriesWritten);
-                Assert.Equal("already here", await File.ReadAllTextAsync(existing));
+                Assert.Equal("already here", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
                 Assert.Contains(
                     Directory.EnumerateFiles(Path.GetDirectoryName(existing)!),
                     p => !string.Equals(p, existing, StringComparison.Ordinal));
@@ -217,20 +212,20 @@ public sealed class RoundTripTests
         using var sandbox = new TempDirectory("INT-009");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "file.txt"), "from archive");
+        await File.WriteAllTextAsync(Path.Combine(source, "file.txt"), "from archive", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var existing = Path.Combine(sandbox.Combine("dest"), "source", "file.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(existing)!);
-        await File.WriteAllTextAsync(existing, "already here");
+        await File.WriteAllTextAsync(existing, "already here", Xunit.TestContext.Current.CancellationToken);
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.Cancelled, error.Error.Code);
-        Assert.Equal("already here", await File.ReadAllTextAsync(existing));
+        Assert.Equal("already here", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>INT-010: extracting a selection extracts only that selection.</summary>
@@ -241,19 +236,16 @@ public sealed class RoundTripTests
         var source = BuildSourceTree(sandbox);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var listing = await engine.ListAsync(sandbox.Combine("out.zip"));
+        var listing = await engine.ListAsync(sandbox.Combine("out.zip"), Xunit.TestContext.Current.CancellationToken);
         var chosen = listing.Entries
             .Where(e => e.Path is not null && e.RawPath.EndsWith("a.txt", StringComparison.Ordinal))
             .Select(e => e.Path!.Value)
             .ToList();
         Assert.Single(chosen);
 
-        var outcome = await engine.ExtractAsync(
-            sandbox.Combine("out.zip"),
-            sandbox.Combine("dest"),
-            b => b.With(o => o with { SelectedEntries = chosen }));
+        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), b => b.With(o => o with { SelectedEntries = chosen }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesWritten);
         Assert.Single(sandbox.Snapshot("dest"), p => p.EndsWith(".txt", StringComparison.Ordinal));
@@ -267,16 +259,13 @@ public sealed class RoundTripTests
         var source = BuildSourceTree(sandbox);
 
         await using var engine = new EngineFixture(ConflictPolicy.Rename);
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.ExtractAsync(
-            sandbox.Combine("out.zip"),
-            sandbox.Combine("dest"),
-            b => b.With(o => o with
+        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), b => b.With(o => o with
             {
                 PreserveDirectoryStructure = false,
                 ConflictPolicy = ConflictPolicy.Rename,
-            }));
+            }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(4, outcome.EntriesWritten);
         Assert.All(sandbox.Snapshot("dest"), p => Assert.DoesNotContain("/", p));
@@ -290,17 +279,14 @@ public sealed class RoundTripTests
         var source = BuildSourceTree(sandbox);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         // Reported inline, not through Progress<T>. Progress<T> posts each report to the thread pool,
         // so callbacks arrive concurrently and out of order - which makes List.Add a data race and
         // makes "the last snapshot" meaningless. This test asserts on the sequence the handler
         // produced, so it has to observe that sequence rather than a reshuffled delivery of it.
         var snapshots = new List<OperationProgress>();
-        var outcome = await engine.ExtractAsync(
-            sandbox.Combine("out.zip"),
-            sandbox.Combine("dest"),
-            progress: new SynchronousProgress<OperationProgress>(snapshots.Add));
+        var outcome = await engine.ExtractAsync(sandbox.Combine("out.zip"), sandbox.Combine("dest"), progress: new SynchronousProgress<OperationProgress>(snapshots.Add), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotEmpty(snapshots);
         for (var i = 1; i < snapshots.Count; i++)
@@ -327,13 +313,11 @@ public sealed class RoundTripTests
         Directory.CreateDirectory(source);
         for (var i = 0; i < 12; i++)
         {
-            await File.WriteAllBytesAsync(
-                Path.Combine(source, $"file{i:D2}.bin"),
-                HostileArchiveTests.CompressibleBytes(512 * 1024));
+            await File.WriteAllBytesAsync(Path.Combine(source, $"file{i:D2}.bin"), HostileArchiveTests.CompressibleBytes(512 * 1024), Xunit.TestContext.Current.CancellationToken);
         }
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         using var cancellation = new CancellationTokenSource();
         var seen = 0;
@@ -376,7 +360,7 @@ public sealed class RoundTripTests
         var options = CompressionOptions.ForProfile(ArchiveFormat.Zip, CompressionProfile.Balanced)
             with { DeleteSourcesAfterVerifiedSuccess = true };
 
-        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source], options);
+        var created = await engine.CreateAsync(sandbox.Combine("out.zip"), [source], options, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(created.SourcesDeleted);
         Assert.NotNull(created.Verification);
@@ -384,7 +368,7 @@ public sealed class RoundTripTests
         Assert.Empty(Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories));
 
         // And the archive that replaced them actually contains everything.
-        var listing = await engine.ListAsync(sandbox.Combine("out.zip"));
+        var listing = await engine.ListAsync(sandbox.Combine("out.zip"), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(4, listing.Entries.Count);
     }
 
@@ -399,16 +383,13 @@ public sealed class RoundTripTests
         var target = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(target, [source]);
-        var originalBytes = await File.ReadAllBytesAsync(target);
+        await engine.CreateAsync(target, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var originalBytes = await File.ReadAllBytesAsync(target, Xunit.TestContext.Current.CancellationToken);
 
         // A source that does not exist fails partway through, after the builder has been opened.
-        await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(
-            target,
-            [source, sandbox.Combine("does-not-exist")],
-            overwrite: true));
+        await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(target, [source, sandbox.Combine("does-not-exist")], overwrite: true, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
-        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(target));
+        Assert.Equal(originalBytes, await File.ReadAllBytesAsync(target, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>INT-016: creating over an existing archive without --overwrite is refused, not silent.</summary>
@@ -420,10 +401,10 @@ public sealed class RoundTripTests
         var target = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(target, [source]);
+        await engine.CreateAsync(target, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(target, [source]));
+            async () => await engine.CreateAsync(target, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(ArchiveErrorCode.IoFailure, error.Error.Code);
     }
 

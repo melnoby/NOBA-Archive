@@ -106,6 +106,14 @@ public sealed class PhysicalFileSystem : IFileSystem
         {
             cancellationToken.ThrowIfCancellationRequested();
 
+            // Directory enumeration can retain metadata for a name that disappeared after listing.
+            // Check it still exists before yielding the cached entry.
+            if ((info is FileInfo && !File.Exists(info.FullName))
+                || (info is DirectoryInfo && !Directory.Exists(info.FullName)))
+            {
+                continue;
+            }
+
             FileSystemEntryInfo entry;
             try
             {

@@ -17,7 +17,8 @@ public sealed record ArchiveItem(
     ulong Size,
     ulong PackedSize,
     bool IsEncrypted,
-    DateTimeOffset? Modified);
+    DateTimeOffset? Modified,
+    string? Method = null);
 
 /// <summary>Thin wrapper over a native <c>IInArchive</c> vtable.</summary>
 public sealed unsafe class InArchive : IDisposable
@@ -70,15 +71,17 @@ public sealed unsafe class InArchive : IDisposable
             var dirValue = GetProperty(i, PropId.IsDir);
             var encValue = GetProperty(i, PropId.Encrypted);
             var timeValue = GetProperty(i, PropId.MTime);
+            var methodValue = GetProperty(i, PropId.Method);
 
             items.Add(new ArchiveItem(
                 i,
-                pathValue.Vt == PropVariant.VT_BSTR ? BStr.Read(pathValue.Pointer) ?? string.Empty : string.Empty,
+                pathValue.Vt == PropVariant.VT_BSTR ? BStr.ReadAndFree(pathValue.Pointer) ?? string.Empty : string.Empty,
                 dirValue.Vt == PropVariant.VT_BOOL && dirValue.BoolValue != 0,
                 sizeValue.Vt == PropVariant.VT_UI8 ? sizeValue.UInt64Value : 0,
                 packValue.Vt == PropVariant.VT_UI8 ? packValue.UInt64Value : 0,
                 encValue.Vt == PropVariant.VT_BOOL && encValue.BoolValue != 0,
-                ToTimestamp(timeValue)));
+                ToTimestamp(timeValue),
+                methodValue.Vt == PropVariant.VT_BSTR ? BStr.ReadAndFree(methodValue.Pointer) : null));
         }
 
         return items;

@@ -2,7 +2,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <AssemblyName>noba-ar</AssemblyName>
-        <TargetFramework>net10.0</TargetFramework>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <TargetFramework>net10.0</TargetFramework>
     <RootNamespace>NOBA.Archive.Cli</RootNamespace>
     <Description>noba-ar.exe - a thin CLI host over the NOBA Archive engine. Contains no archive logic.</Description>
     <NobaUsesExtensions>true</NobaUsesExtensions>

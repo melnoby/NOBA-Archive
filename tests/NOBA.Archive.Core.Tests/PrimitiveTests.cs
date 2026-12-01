@@ -1,5 +1,6 @@
 using System.Globalization;
 using NOBA.Archive.Core.Operations;
+using System.Runtime.InteropServices;
 using NOBA.Archive.Core.Primitives;
 using Xunit;
 
@@ -102,10 +103,14 @@ public sealed class PasswordTests
     public void Zeroes_its_buffer_on_disposal()
     {
         var password = Password.FromChars("secret");
-        var lengthBefore = password.ByteLength;
+        var bytes = password.Use(static memory => memory);
+        Assert.True(MemoryMarshal.TryGetArray(bytes, out var backing));
+        Assert.NotNull(backing.Array);
+        Assert.Contains(backing.AsSpan().ToArray(), static value => value != 0);
+
         password.Dispose();
 
-        Assert.True(lengthBefore > 0);
+        Assert.All(backing.AsSpan().ToArray(), static value => Assert.Equal((byte)0, value));
         Assert.True(password.IsDisposed);
         Assert.Throws<ObjectDisposedException>(() => password.Use(static bytes => bytes.Length));
     }

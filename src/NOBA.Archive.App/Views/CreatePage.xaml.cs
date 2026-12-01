@@ -44,6 +44,7 @@ public sealed partial class CreatePage : UserControl
 
     private ShellViewModel? _shell;
     private int _renderQueued;
+    private bool _synchronizingOptionsControls;
     private DropVisual _dropVisual = DropVisual.Idle;
 
     public CreatePage() => InitializeComponent();
@@ -88,9 +89,12 @@ public sealed partial class CreatePage : UserControl
         DestinationBox.PlaceholderText = text.CreateDestination;
         SolidBox.Content = text.CreateSolid;
         OverwriteBox.Content = text.CreateOverwrite;
+        EncryptBox.Content = text.CreateEncrypt;
+        EncryptNamesBox.Content = text.CreateEncryptNames;
         CreateButton.Content = text.CreateStart;
 
         RenderFormats(text);
+        RenderProfiles();
         RenderLevels();
         Render();
     }
@@ -111,6 +115,26 @@ public sealed partial class CreatePage : UserControl
         }
 
         var text = _shell.Text;
+
+        _synchronizingOptionsControls = true;
+        try
+        {
+            var profileIndex = CreateOptionsViewModel.IndexOfProfile(Model.Options.Profile);
+            if (ProfileBox.SelectedIndex != profileIndex)
+            {
+                ProfileBox.SelectedIndex = profileIndex;
+            }
+
+            var levelIndex = Model.Options.Level.Value;
+            if (LevelBox.SelectedIndex != levelIndex)
+            {
+                LevelBox.SelectedIndex = levelIndex;
+            }
+        }
+        finally
+        {
+            _synchronizingOptionsControls = false;
+        }
 
         // Rebuilding the list throws the selection away, and Remove is bound to it. Whichever path was
         // selected is put back by value, so adding a file does not silently disarm the Remove button
@@ -141,6 +165,20 @@ public sealed partial class CreatePage : UserControl
         ToolTipService.SetToolTip(
             SolidBox,
             Model.Options.Solid.IsAvailable ? null : text.UnsupportedByFormat);
+
+        EncryptBox.IsEnabled = Model.Options.Encryption.IsAvailable;
+        EncryptBox.IsChecked = Model.Options.IsEncrypted;
+        ToolTipService.SetToolTip(
+            EncryptBox,
+            Model.Options.Encryption.IsAvailable ? null : text.UnsupportedByFormat);
+
+        EncryptNamesBox.IsEnabled = Model.Options.EncryptFileNames.IsAvailable;
+        EncryptNamesBox.IsChecked = Model.Options.AreFileNamesEncrypted;
+        ToolTipService.SetToolTip(
+            EncryptNamesBox,
+            Model.Options.EncryptFileNames.IsAvailable
+                ? null
+                : Model.Options.Encryption.IsAvailable ? text.RequiresEncryption : text.UnsupportedByFormat);
 
         TargetLine.Text = Model.TargetPath is { } target ? $"{text.CreateTargetLabel}: {target}" : string.Empty;
         CreateButton.IsEnabled = Model.CanCreate;
@@ -279,10 +317,35 @@ public sealed partial class CreatePage : UserControl
     /// The compression profiles, named by the presentation layer.
     /// </summary>
     /// <remarks>
-    /// Profiles rather than numeric levels: "Fast" and "Smallest size" are choices a person can make,
-    /// and 0/1/5/9 is a number they would have to already understand. The numeric level stays in the
-    /// model for the day an expert control needs it.
+    /// Presets give common choices clear names; the separate numeric selector lets an experienced
+    /// user choose any supported level without making the presets less approachable.
     /// </remarks>
+    private void RenderProfiles()
+    {
+        if (Model is null || _shell is null)
+        {
+            return;
+        }
+
+        _synchronizingOptionsControls = true;
+        try
+        {
+            ProfileBox.Header = _shell.Text.CreateProfile;
+            ProfileBox.Items.Clear();
+
+            foreach (var profile in CreateOptionsViewModel.Profiles)
+            {
+                ProfileBox.Items.Add(CreateOptionsViewModel.NameOf(profile, _shell.Text));
+            }
+
+            ProfileBox.SelectedIndex = CreateOptionsViewModel.IndexOfProfile(Model.Options.Profile);
+        }
+        finally
+        {
+            _synchronizingOptionsControls = false;
+        }
+    }
+
     private void RenderLevels()
     {
         if (Model is null || _shell is null)
@@ -290,15 +353,24 @@ public sealed partial class CreatePage : UserControl
             return;
         }
 
-        LevelBox.Header = _shell.Text.CreateLevel;
-        LevelBox.Items.Clear();
-
-        foreach (var profile in CreateOptionsViewModel.Profiles)
+        _synchronizingOptionsControls = true;
+        try
         {
-            LevelBox.Items.Add(CreateOptionsViewModel.NameOf(profile, _shell.Text));
-        }
+            LevelBox.Header = _shell.Text.CreateExactLevel;
+            LevelBox.Items.Clear();
+            for (var level = NOBA.Archive.Core.Primitives.CompressionLevel.MinValue;
+                 level <= NOBA.Archive.Core.Primitives.CompressionLevel.MaxValue;
+                 level++)
+            {
+                LevelBox.Items.Add(level.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            }
 
-        LevelBox.SelectedIndex = CreateOptionsViewModel.IndexOfProfile(Model.Options.Profile);
+            LevelBox.SelectedIndex = Model.Options.Level.Value;
+        }
+        finally
+        {
+            _synchronizingOptionsControls = false;
+        }
     }
 
     private async void OnAddFiles(object sender, RoutedEventArgs e)
@@ -491,9 +563,17 @@ public sealed partial class CreatePage : UserControl
 
     private void OnLevelChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (Model is not null && LevelBox.SelectedIndex >= 0)
+        if (!_synchronizingOptionsControls && Model is not null && LevelBox.SelectedIndex >= 0)
         {
-            Model.Options.Profile = CreateOptionsViewModel.Profiles[LevelBox.SelectedIndex];
+            Model.Options.Level = new NOBA.Archive.Core.Primitives.CompressionLevel(LevelBox.SelectedIndex);
+        }
+    }
+
+    private void OnProfileChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (!_synchronizingOptionsControls && Model is not null && ProfileBox.SelectedIndex >= 0)
+        {
+            Model.Options.Profile = CreateOptionsViewModel.Profiles[ProfileBox.SelectedIndex];
         }
     }
 
@@ -510,6 +590,22 @@ public sealed partial class CreatePage : UserControl
         if (Model is not null)
         {
             Model.Overwrite = OverwriteBox.IsChecked == true;
+        }
+    }
+
+    private void OnEncryptChanged(object sender, RoutedEventArgs e)
+    {
+        if (Model is not null)
+        {
+            Model.Options.IsEncrypted = EncryptBox.IsChecked == true;
+        }
+    }
+
+    private void OnEncryptNamesChanged(object sender, RoutedEventArgs e)
+    {
+        if (Model is not null)
+        {
+            Model.Options.AreFileNamesEncrypted = EncryptNamesBox.IsChecked == true;
         }
     }
 

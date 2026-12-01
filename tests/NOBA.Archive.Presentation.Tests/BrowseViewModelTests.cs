@@ -1,7 +1,9 @@
 using NOBA.Archive.Application.Handlers;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Errors;
+using System.Globalization;
 using NOBA.Archive.Core.Formats;
+using NOBA.Archive.Core.Primitives;
 using NOBA.Archive.Presentation.Bidi;
 using NOBA.Archive.Presentation.ViewModels;
 using Xunit;
@@ -40,7 +42,8 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace);
-        Assert.True(await vm.OpenAsync("a.7z"));
+        Assert.True(await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal(string.Empty, workspace.LastBrowsedDirectory);
 
         // Folders first, then names: docs/, then root.txt.
         Assert.Equal(2, vm.Rows.Count);
@@ -48,13 +51,34 @@ public sealed class BrowseViewModelTests
         Assert.Equal("docs", vm.Rows[0].Node.Name);
         Assert.Equal("root.txt", vm.Rows[1].Node.Name);
 
-        vm.Enter(vm.Rows[0].Node);
+        await vm.EnterAsync(vm.Rows[0].Node);
+        Assert.Equal("docs", workspace.LastBrowsedDirectory);
         Assert.Equal(2, vm.Rows.Count);
         Assert.Equal("reports", vm.Rows[0].Node.Name);
         Assert.Equal("readme.md", vm.Rows[1].Node.Name);
 
-        vm.GoUp();
+        await vm.GoUpAsync();
+        Assert.Equal(string.Empty, workspace.LastBrowsedDirectory);
         Assert.Equal(2, vm.Rows.Count);
+    }
+
+    [Fact]
+    public async Task Extracting_a_selected_folder_resolves_its_files_on_demand()
+    {
+        var workspace = new FakeWorkspace
+        {
+            Listing = Listing(
+                FakeWorkspace.File("docs/a.txt"),
+                FakeWorkspace.File("docs/deep/b.txt"),
+                FakeWorkspace.File("root.txt")),
+        };
+        var vm = new BrowseViewModel(workspace);
+        Assert.True(await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken));
+        vm.Select([vm.Rows.Single(static row => row.Node.Name == "docs").Node]);
+
+        await vm.ExtractAsync("/tmp/out", selectionOnly: true, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+
+        Assert.Equal(["docs/a.txt", "docs/deep/b.txt"], workspace.LastSelection);
     }
 
     /// <summary>UI-002: folder sizes and counts roll up from their contents.</summary>
@@ -69,7 +93,7 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(vm.Rows);
         var docs = vm.Rows[0].Node;
@@ -96,7 +120,7 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("hostile.7z");
+        await vm.OpenAsync("hostile.7z", Xunit.TestContext.Current.CancellationToken);
 
         var rejected = vm.Rows.SelectMany(static r => Flatten(r.Node)).FirstOrDefault(static n => n.Entry?.IsRejected == true);
         Assert.NotNull(rejected);
@@ -104,6 +128,9 @@ public sealed class BrowseViewModelTests
         var row = new BrowseRow(rejected!, 0);
         Assert.True(row.IsRejected);
         Assert.False(string.IsNullOrWhiteSpace(row.RejectionDetail));
+        var arabic = LocalizedStrings.For(UiLanguage.Arabic);
+        var columns = RowColumnFormatter.For(row, arabic, CultureInfo.GetCultureInfo("ar-EG"));
+        Assert.Equal(arabic.RejectionReason(PathRejectionReason.TraversalSegment), columns.StateDetail);
     }
 
     /// <summary>UI-004: a refused entry cannot be put into an extraction request.</summary>
@@ -123,10 +150,10 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("hostile.7z");
+        await vm.OpenAsync("hostile.7z", Xunit.TestContext.Current.CancellationToken);
 
         vm.Select(vm.Rows.Select(static r => r.Node));
-        await vm.ExtractAsync("/tmp/out", selectionOnly: true);
+        await vm.ExtractAsync("/tmp/out", selectionOnly: true, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(workspace.LastSelection);
         Assert.True(
@@ -134,7 +161,7 @@ public sealed class BrowseViewModelTests
             string.Join(", ", workspace.LastSelection!));
     }
 
-    /// <summary>UI-005: search filters the listing already in memory, across the whole archive.</summary>
+    /// <summary>UI-005: search uses the engine's ordinal, path-aware contract across the archive.</summary>
     [Fact]
     public async Task Search_finds_entries_in_any_folder()
     {
@@ -147,17 +174,24 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace) { Culture = UiLanguage.English.Culture };
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
-        vm.Search = "quarter";
+        await vm.SearchAsync("quarter");
         Assert.Single(vm.Rows);
         Assert.Equal("quarterly.txt", vm.Rows[0].Node.Name);
+        Assert.Equal("docs/reports/quarterly.txt", vm.Rows[0].Node.Path);
+        Assert.True(vm.Rows[0].ShowFullPath);
+        Assert.Equal("quarter", workspace.LastSearchRequest?.NameContains);
 
-        vm.Search = string.Empty;
+        await vm.SearchAsync("reports");
+        Assert.Single(vm.Rows);
+        Assert.Equal("docs/reports/quarterly.txt", vm.Rows[0].Node.Path);
+
+        await vm.SearchAsync(string.Empty);
         Assert.Equal(2, vm.Rows.Count);
     }
 
-    /// <summary>UI-006: search matches Arabic names under the Arabic culture.</summary>
+    /// <summary>UI-006: search matches Arabic paths through the same ordinal handler as other scripts.</summary>
     [Fact]
     public async Task Search_matches_arabic_names()
     {
@@ -169,11 +203,63 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace) { Culture = UiLanguage.Arabic.Culture };
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
-        vm.Search = "تقرير";
+        await vm.SearchAsync("تقرير");
         Assert.Single(vm.Rows);
         Assert.Equal("تقرير سنوي.txt", vm.Rows[0].Node.Name);
+    }
+
+    [Fact]
+    public async Task Search_failure_keeps_the_open_archive_and_surfaces_the_engine_message()
+    {
+        const string message = "The archive header is encrypted.";
+        var workspace = new FakeWorkspace
+        {
+            Listing = Listing(FakeWorkspace.File("readme.txt")),
+            SearchFailure = new ArchiveOperationException(ArchiveError.Create(
+                ArchiveErrorCode.IoFailure,
+                message)),
+        };
+
+        var vm = new BrowseViewModel(workspace);
+        Assert.True(await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken));
+
+        await vm.SearchAsync("readme");
+
+        Assert.True(vm.HasArchive);
+        Assert.Empty(vm.Rows);
+        Assert.Equal(message, vm.SearchError);
+
+        vm.DismissSearchError();
+        Assert.Null(vm.SearchError);
+
+        workspace.SearchFailure = null;
+        await vm.SearchAsync("readme");
+        Assert.Single(vm.Rows);
+        Assert.Null(vm.SearchError);
+    }
+
+    [Fact]
+    public async Task A_new_search_cancels_the_previous_search_and_keeps_only_current_results()
+    {
+        var workspace = new FakeWorkspace
+        {
+            Listing = Listing(
+                FakeWorkspace.File("old-result.txt"),
+                FakeWorkspace.File("new-result.txt")),
+            SearchDelay = TimeSpan.FromMilliseconds(40),
+        };
+        var vm = new BrowseViewModel(workspace);
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
+
+        var oldSearch = vm.SearchAsync("old");
+        var currentSearch = vm.SearchAsync("new");
+        await Task.WhenAll(oldSearch, currentSearch);
+
+        Assert.Single(vm.Rows);
+        Assert.Equal("new-result.txt", vm.Rows[0].Node.Name);
+        Assert.Equal("new", workspace.LastSearchRequest?.NameContains);
     }
 
     /// <summary>UI-007: the engine's own diagnosis is what the user is shown.</summary>
@@ -193,7 +279,7 @@ public sealed class BrowseViewModelTests
 
         var vm = new BrowseViewModel(workspace);
 
-        Assert.False(await vm.OpenAsync("recovered.rar"));
+        Assert.False(await vm.OpenAsync("recovered.rar", Xunit.TestContext.Current.CancellationToken));
         Assert.Equal("This file is raw NTFS file-table data, not an archive.", vm.Status);
         Assert.False(vm.HasArchive);
     }
@@ -212,7 +298,7 @@ public sealed class BrowseViewModelTests
         };
 
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("legacy.zip");
+        await vm.OpenAsync("legacy.zip", Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(vm.ShowEncodingWarning);
 
@@ -222,7 +308,7 @@ public sealed class BrowseViewModelTests
             [FakeWorkspace.File("a.txt")],
             new EntryNameEncodingInfo("UTF-8", 65001, IsGuess: false));
 
-        await vm.OpenAsync("modern.zip");
+        await vm.OpenAsync("modern.zip", Xunit.TestContext.Current.CancellationToken);
         Assert.False(vm.ShowEncodingWarning);
     }
 
@@ -236,7 +322,7 @@ public sealed class BrowseViewModelTests
         Assert.False(vm.CanExtractAll);
         Assert.False(vm.CanExtractSelection);
 
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
         Assert.True(vm.CanExtractAll);
         Assert.False(vm.CanExtractSelection);
 
@@ -250,9 +336,9 @@ public sealed class BrowseViewModelTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("a.txt")) };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
-        await vm.ExtractAsync("/tmp/out", selectionOnly: false);
+        await vm.ExtractAsync("/tmp/out", selectionOnly: false, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Null(workspace.LastSelection);
         Assert.Equal("/tmp/out", workspace.LastDestination);
@@ -264,7 +350,7 @@ public sealed class BrowseViewModelTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("مستندات/تقرير.txt")) };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("عربي.7z");
+        await vm.OpenAsync("عربي.7z", Xunit.TestContext.Current.CancellationToken);
 
         var node = vm.Rows[0].Node;
         Assert.Equal(BidiText.FirstStrongIsolate, node.DisplayName[0]);
@@ -278,7 +364,7 @@ public sealed class BrowseViewModelTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("a.txt")) };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.7z");
+        await vm.OpenAsync("a.7z", Xunit.TestContext.Current.CancellationToken);
 
         vm.Reset();
 
@@ -300,4 +386,14 @@ public sealed class BrowseViewModelTests
             }
         }
     }
-}
+
+    /// <summary>UI-013: the selected legacy encoding reaches the listing seam.</summary>
+    [Fact]
+    public async Task Opening_with_a_legacy_code_page_forwards_it_to_the_workspace()
+    {
+        var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("مستند.txt")) };
+        var vm = new BrowseViewModel(workspace);
+
+        Assert.True(await vm.OpenAsync("old.zip", legacyNameCodePage: 1256, cancellationToken: Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal(1256, workspace.LastLegacyNameCodePage);
+    }}

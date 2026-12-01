@@ -29,7 +29,28 @@ public interface IArchiveWorkspace
     /// <summary>Formats this build has a provider for.</summary>
     IReadOnlyList<ArchiveFormat> AvailableFormats { get; }
 
-    ValueTask<ListOutcome> ListAsync(string archivePath, CancellationToken cancellationToken);
+    /// <summary>Any application-local native-library integrity warning to show in Settings.</summary>
+    string? NativeLibraryWarning { get; }
+
+    ValueTask<ListOutcome> ListAsync(string archivePath, int? legacyNameCodePage, CancellationToken cancellationToken);
+
+    Task<BrowseDirectoryOutcome> BrowseDirectoryAsync(BrowseDirectoryRequest request, CancellationToken cancellationToken);
+
+    Task<IReadOnlyList<string>> ResolveSelectedPathsAsync(
+        BrowseDirectoryRequest request,
+        IReadOnlyList<BrowseSelectionPath> selectedPaths,
+        CancellationToken cancellationToken);
+
+    ValueTask CloseBrowseSessionAsync(CancellationToken cancellationToken);
+
+    /// <summary>Searches archive entry metadata without extracting entries.</summary>
+    Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Compares entry metadata from two archives without extracting either one.</summary>
+    Task<ArchiveComparisonOutcome> CompareAsync(
+        string leftArchivePath,
+        string rightArchivePath,
+        CancellationToken cancellationToken);
 
     /// <summary>
     /// Starts an extraction and returns at once with its identity.
@@ -62,6 +83,9 @@ public interface IArchiveWorkspace
 
     /// <summary>Completes when the operation reaches a terminal state. Null if it did not produce one.</summary>
     Task<ExtractOutcome?> WaitForExtractAsync(OperationId id, CancellationToken cancellationToken);
+
+    /// <summary>Extracts one validated file into the private preview area and returns its full path.</summary>
+    Task<string?> PreviewAsync(string archivePath, string entryPath, CancellationToken cancellationToken);
 
     /// <summary>Asks the queue to pause. False when the operation is not in a state that allows it.</summary>
     bool TryPause(OperationId id);

@@ -18,7 +18,8 @@ public sealed class ManageCommandTests
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        var app = new CliApplication(stdout, stderr);
+        using var appData = new TempDirectory("cli-manage-appdata");
+        var app = new CliApplication(stdout, stderr, appDataRoot: appData.Path);
 
         var code = await app.RunAsync(args, CancellationToken.None);
         return (code, stdout.ToString(), stderr.ToString());
@@ -38,7 +39,7 @@ public sealed class ManageCommandTests
     {
         using var temp = new TempDirectory("cli-manage-nothing");
         var source = temp.Combine("a.txt");
-        await File.WriteAllTextAsync(source, "alpha");
+        await File.WriteAllTextAsync(source, "alpha", TestContext.Current.CancellationToken);
         var archive = temp.Combine("out.zip");
 
         var (created, _, createError) = await RunAsync("create", archive, source, "--format", "zip");
@@ -56,7 +57,7 @@ public sealed class ManageCommandTests
     {
         using var temp = new TempDirectory("cli-manage-bad-remove");
         var source = temp.Combine("a.txt");
-        await File.WriteAllTextAsync(source, "alpha");
+        await File.WriteAllTextAsync(source, "alpha", TestContext.Current.CancellationToken);
         var archive = temp.Combine("out.zip");
 
         await RunAsync("create", archive, source, "--format", "zip");
@@ -72,7 +73,7 @@ public sealed class ManageCommandTests
     {
         using var temp = new TempDirectory("cli-manage-bad-rename");
         var source = temp.Combine("a.txt");
-        await File.WriteAllTextAsync(source, "alpha");
+        await File.WriteAllTextAsync(source, "alpha", TestContext.Current.CancellationToken);
         var archive = temp.Combine("out.zip");
 
         await RunAsync("create", archive, source, "--format", "zip");
@@ -90,8 +91,8 @@ public sealed class ManageCommandTests
         using var temp = new TempDirectory("cli-manage-roundtrip");
         var a = temp.Combine("a.txt");
         var b = temp.Combine("b.txt");
-        await File.WriteAllTextAsync(a, "one");
-        await File.WriteAllTextAsync(b, "two");
+        await File.WriteAllTextAsync(a, "one", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(b, "two", TestContext.Current.CancellationToken);
 
         var archive = temp.Combine("out.zip");
         var (created, _, createError) = await RunAsync("create", archive, a, b, "--format", "zip");
@@ -99,7 +100,7 @@ public sealed class ManageCommandTests
         Assert.True(File.Exists(archive), createError);
 
         var c = temp.Combine("c.txt");
-        await File.WriteAllTextAsync(c, "three");
+        await File.WriteAllTextAsync(c, "three", TestContext.Current.CancellationToken);
 
         var (code, stdout, stderr) = await RunAsync(
             "manage", archive, c,

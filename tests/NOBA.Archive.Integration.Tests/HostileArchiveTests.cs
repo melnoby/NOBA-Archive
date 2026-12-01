@@ -1,4 +1,5 @@
 using System.Text;
+using System.Formats.Tar;
 using NOBA.Archive.Core.Errors;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Primitives;
@@ -49,7 +50,7 @@ public sealed class HostileArchiveTests
             ("innocent.txt", "fine"));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"));
+        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries, $"{id}: '{entryName}' was not refused.");
         Assert.Contains(outcome.Blocked, r => string.Equals(r.RawPath, entryName, StringComparison.Ordinal));
@@ -60,8 +61,8 @@ public sealed class HostileArchiveTests
     }
 
     /// <summary>
-    /// SEC-011: an entry that resolves inside the destination but only after a component that is
-    /// already a symlink. Creating the parent chain in one call would follow it.
+    /// An entry that resolves inside the destination only after a component that is already a
+    /// symlink. Creating the parent chain in one call would follow it.
     /// </summary>
     [Fact]
     public async Task A_planted_link_in_the_destination_chain_is_refused()
@@ -87,11 +88,43 @@ public sealed class HostileArchiveTests
         var archive = ArchiveFactory.WriteZip(sandbox.Combine("hostile.zip"), ("logs/pwned.txt", Payload));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries);
         Assert.Equal(PathRejectionReason.LinkRefused, outcome.Blocked[0].Reason);
         Assert.Empty(Directory.EnumerateFileSystemEntries(outside));
+    }
+
+    [Fact]
+    public async Task When_inside_destination_policy_still_refuses_unimplemented_links_instead_of_writing_plain_files()
+    {
+        using var sandbox = new TempDirectory("SEC-link-policy");
+        var archive = sandbox.Combine("links.tar");
+        using var targetContent = new MemoryStream(Encoding.UTF8.GetBytes(Payload));
+        using (var file = File.Create(archive))
+        using (var writer = new TarWriter(file, TarEntryFormat.Pax))
+        {
+            await writer.WriteEntryAsync(new PaxTarEntry(TarEntryType.RegularFile, "target.txt")
+            {
+                DataStream = targetContent,
+            }, CancellationToken.None);
+            await writer.WriteEntryAsync(new PaxTarEntry(TarEntryType.SymbolicLink, "safe-link")
+            {
+                LinkName = "target.txt",
+            }, CancellationToken.None);
+        }
+
+        var destination = sandbox.Combine("dest");
+        await using var engine = new EngineFixture();
+        var outcome = await engine.ExtractAsync(archive, destination, configure: builder => builder.With(options => options with
+            {
+                LinkPolicy = LinkPolicy.WhenInsideDestination,
+            }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
+
+        Assert.True(outcome.HadBlockedEntries);
+        Assert.Contains(outcome.Blocked, entry => entry.Reason == PathRejectionReason.LinkRefused);
+        Assert.Equal(Payload, await File.ReadAllTextAsync(Path.Combine(destination, "target.txt"), Xunit.TestContext.Current.CancellationToken));
+        Assert.False(File.Exists(Path.Combine(destination, "safe-link")));
     }
 
     /// <summary>SEC-012: expansion ratio far past the guard threshold, caught mid-stream.</summary>
@@ -104,7 +137,7 @@ public sealed class HostileArchiveTests
         await using var engine = new EngineFixture();
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.BombSuspected, error.Error.Code);
 
@@ -129,11 +162,11 @@ public sealed class HostileArchiveTests
         await using var engine = new EngineFixture();
 
         // Listing reports what the archive claims; extraction must not trust it.
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         var declared = listing.Entries[0].UncompressedSize;
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.BombSuspected, error.Error.Code);
         Assert.True(declared.Bytes > 0);
@@ -158,7 +191,7 @@ public sealed class HostileArchiveTests
         await using var engine = new EngineFixture();
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.BombSuspected, error.Error.Code);
     }
@@ -174,7 +207,7 @@ public sealed class HostileArchiveTests
         var archive = ArchiveFactory.WriteZip(sandbox.Combine("odd.zip"), (entryName, Payload));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"));
+        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         // Refusing these outright would break legitimate archives; containing them is the guarantee.
         Assert.Equal(1, outcome.EntriesWritten + outcome.Blocked.Count);
@@ -193,7 +226,7 @@ public sealed class HostileArchiveTests
         var archive = ArchiveFactory.WriteZip(sandbox.Combine("odd.zip"), (entryName, Payload));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(0, outcome.EntriesWritten);
         Assert.False(File.Exists(destination), "the destination root was replaced by a file.");
@@ -214,11 +247,11 @@ public sealed class HostileArchiveTests
 
         await using var engine = new EngineFixture();
 
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.True(listing.Entries.Single().IsEncrypted, "the encryption probe missed the entry.");
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(ArchiveErrorCode.UnsupportedMethod, error.Error.Code);
 
         var leaked = Path.Combine(sandbox.Combine("dest"), "secret.txt");
@@ -237,12 +270,12 @@ public sealed class HostileArchiveTests
 
         await using var engine = new EngineFixture();
 
-        var result = await engine.TestAsync(archive);
+        var result = await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(ArchiveTestStatus.Corrupted, result.Status);
         Assert.False(result.IsUsable);
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest")));
+            async () => await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(ArchiveErrorCode.CorruptData, error.Error.Code);
 
         Assert.Empty(sandbox.Snapshot("dest"));
@@ -261,7 +294,7 @@ public sealed class HostileArchiveTests
         await using var engine = new EngineFixture();
 
         var error = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ListAsync(archive));
+            async () => await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken));
         Assert.True(
             error.Error.Code is ArchiveErrorCode.CorruptData or ArchiveErrorCode.UnsupportedFormat,
             $"a truncated archive produced {error.Error.Code}.");
@@ -282,7 +315,7 @@ public sealed class HostileArchiveTests
             ("/etc/c.txt", Payload));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"));
+        var outcome = await engine.ExtractAsync(archive, sandbox.Combine("dest"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(0, outcome.EntriesWritten);
         Assert.Equal(3, outcome.Blocked.Count);
@@ -304,7 +337,7 @@ public sealed class HostileArchiveTests
             ("ok.txt", "fine"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var hostile = listing.Entries.Single(e => e.RawPath.Contains("escaped", StringComparison.Ordinal));
         Assert.True(hostile.IsRejected);
@@ -364,12 +397,12 @@ public sealed class HostileArchiveTests
         new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }.CopyTo(bytes, 0);
         Encoding.Unicode.GetBytes("DataSpaces").CopyTo(bytes, 512);
         Encoding.Unicode.GetBytes("EncryptedPackage").CopyTo(bytes, 700);
-        await File.WriteAllBytesAsync(path, bytes);
+        await File.WriteAllBytesAsync(path, bytes, Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ListAsync(path));
+            async () => await engine.ListAsync(path, Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.UnsupportedFormat, failure.Error.Code);
         Assert.Contains("Compound File", failure.Error.TechnicalDetail);
@@ -382,14 +415,14 @@ public sealed class HostileArchiveTests
     {
         using var sandbox = new TempDirectory("SEC-023");
         var good = ArchiveFactory.WriteZip(sandbox.Combine("good.zip"), ("a.txt", "content"));
-        var bytes = await File.ReadAllBytesAsync(good);
+        var bytes = await File.ReadAllBytesAsync(good, Xunit.TestContext.Current.CancellationToken);
 
         var truncated = sandbox.Combine("truncated.zip");
-        await File.WriteAllBytesAsync(truncated, bytes[..(bytes.Length / 2)]);
+        await File.WriteAllBytesAsync(truncated, bytes[..(bytes.Length / 2)], Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ListAsync(truncated));
+            async () => await engine.ListAsync(truncated, Xunit.TestContext.Current.CancellationToken));
 
         // It really does start with PK\x03\x04, so this one is damaged - a different problem, and it
         // must not be swept into the "not an archive" bucket by the new signature check.

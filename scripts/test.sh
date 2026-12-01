@@ -26,6 +26,7 @@ declare -a NAMES=(
   # Was missing while the tenth project was already being run: the suite executed and its failures
   # still set the exit code, but the summary printed nine lines and silently dropped the last one.
   "PRESENTATION TESTS"
+  "SHELL BRIDGE TESTS"
 )
 declare -a PROJECTS=(
   tests/NOBA.Archive.Core.Tests
@@ -38,6 +39,7 @@ declare -a PROJECTS=(
   tests/NOBA.Archive.Cli.Tests
   tests/NOBA.Archive.Parity.Tests
   tests/NOBA.Archive.Presentation.Tests
+  tests/NOBA.Archive.ShellBridge.Tests
 )
 
 # Build first, always. Running --no-build against stale binaries once produced a green architecture

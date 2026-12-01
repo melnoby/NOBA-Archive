@@ -36,7 +36,7 @@ public sealed class RealProcessCrashTests : IDisposable
         {
             var bytes = new byte[2 * 1024 * 1024];
             rng.NextBytes(bytes);
-            await File.WriteAllBytesAsync(Path.Combine(inputDir, $"file{i:D3}.bin"), bytes);
+            await File.WriteAllBytesAsync(Path.Combine(inputDir, $"file{i:D3}.bin"), bytes, Xunit.TestContext.Current.CancellationToken);
         }
 
         var destination = Path.Combine(_root, "out.zip");
@@ -79,12 +79,12 @@ public sealed class RealProcessCrashTests : IDisposable
 
                 if (process.HasExited)
                 {
-                    var stderr = await process.StandardError.ReadToEndAsync();
+                    var stderr = await process.StandardError.ReadToEndAsync(Xunit.TestContext.Current.CancellationToken);
                     throw new InvalidOperationException(
                         $"noba-ar exited (code {process.ExitCode}) before staging a file: {stderr}");
                 }
 
-                await Task.Delay(5);
+                await Task.Delay(5, Xunit.TestContext.Current.CancellationToken);
             }
 
             Assert.NotNull(staging);
@@ -154,7 +154,7 @@ public sealed class RealProcessCrashTests : IDisposable
         var payload = new byte[512 * 1024 * 1024];
         new Random(20261019).NextBytes(payload);
         var sourceFile = Path.Combine(_root, "payload.bin");
-        await File.WriteAllBytesAsync(sourceFile, payload);
+        await File.WriteAllBytesAsync(sourceFile, payload, Xunit.TestContext.Current.CancellationToken);
 
         var archive = Path.Combine(_root, "source.zip");
         using (var create = Process.Start(new ProcessStartInfo
@@ -167,10 +167,10 @@ public sealed class RealProcessCrashTests : IDisposable
             ArgumentList = { "create", archive, sourceFile, "--format", "zip", "--level", "0" },
         }) ?? throw new InvalidOperationException("Failed to start noba-ar create."))
         {
-            await create.WaitForExitAsync();
+            await create.WaitForExitAsync(Xunit.TestContext.Current.CancellationToken);
             if (create.ExitCode != 0)
             {
-                var stderr = await create.StandardError.ReadToEndAsync();
+                var stderr = await create.StandardError.ReadToEndAsync(Xunit.TestContext.Current.CancellationToken);
                 throw new InvalidOperationException(
                     $"Fixture archive creation failed (code {create.ExitCode}): {stderr}");
             }
@@ -207,12 +207,12 @@ public sealed class RealProcessCrashTests : IDisposable
 
                 if (process.HasExited)
                 {
-                    var stderr = await process.StandardError.ReadToEndAsync();
+                    var stderr = await process.StandardError.ReadToEndAsync(Xunit.TestContext.Current.CancellationToken);
                     throw new InvalidOperationException(
                         $"noba-ar extract exited (code {process.ExitCode}) before staging a file: {stderr}");
                 }
 
-                await Task.Delay(5);
+                await Task.Delay(5, Xunit.TestContext.Current.CancellationToken);
             }
 
             Assert.NotNull(staging);
@@ -253,10 +253,10 @@ public sealed class RealProcessCrashTests : IDisposable
             ArgumentList = { "extract", archive, "-o", destination },
         }) ?? throw new InvalidOperationException("Failed to start the re-run noba-ar extract.");
 
-        await rerun.WaitForExitAsync();
+        await rerun.WaitForExitAsync(Xunit.TestContext.Current.CancellationToken);
         if (rerun.ExitCode != 0)
         {
-            var stderr = await rerun.StandardError.ReadToEndAsync();
+            var stderr = await rerun.StandardError.ReadToEndAsync(Xunit.TestContext.Current.CancellationToken);
             throw new InvalidOperationException($"The re-run extraction failed (code {rerun.ExitCode}): {stderr}");
         }
 
@@ -281,7 +281,8 @@ public sealed class RealProcessCrashTests : IDisposable
         // Mirrors this very test assembly's own bin layout (bin/<config>/net10.0/) rather than
         // hard-coding a configuration, so this works whichever configuration actually built it.
         var configuration = new DirectoryInfo(AppContext.BaseDirectory).Parent!.Name;
-        var path = Path.Combine(root.FullName, "src", "NOBA.Archive.Cli", "bin", configuration, "net10.0", "noba-ar");
+        var executable = OperatingSystem.IsWindows() ? "noba-ar.exe" : "noba-ar";
+        var path = Path.Combine(root.FullName, "src", "NOBA.Archive.Cli", "bin", configuration, "net10.0", executable);
         if (!File.Exists(path))
         {
             throw new FileNotFoundException(

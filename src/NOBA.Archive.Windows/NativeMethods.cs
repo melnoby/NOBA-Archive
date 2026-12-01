@@ -13,6 +13,8 @@ internal static partial class NativeMethods
 {
     internal const uint FILE_NAME_NORMALIZED = 0x0;
     internal const uint VOLUME_NAME_DOS = 0x0;
+    internal const uint OPEN_EXISTING = 3;
+    internal const uint FILE_FLAG_BACKUP_SEMANTICS = 0x0200_0000;
 
     internal const uint LOAD_LIBRARY_SEARCH_SYSTEM32 = 0x0000_0800;
     internal const uint LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR = 0x0000_0100;
@@ -28,6 +30,16 @@ internal static partial class NativeMethods
         [Out] char[] path,
         uint pathLength,
         uint flags);
+
+    [LibraryImport("kernel32.dll", EntryPoint = "CreateFileW", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+    internal static partial SafeFileHandle CreateFile(
+        string path,
+        uint desiredAccess,
+        uint shareMode,
+        nint securityAttributes,
+        uint creationDisposition,
+        uint flagsAndAttributes,
+        nint templateFile);
 
     /// <summary>
     /// Removes the current directory from the DLL search order. Called once at startup, before any

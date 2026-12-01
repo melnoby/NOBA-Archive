@@ -12,7 +12,7 @@ using NOBA.Archive.Presentation.Services;
 namespace NOBA.Archive.Presentation.ViewModels;
 
 /// <summary>One row of the file list.</summary>
-public sealed record BrowseRow(ArchiveNode Node, int Depth)
+public sealed record BrowseRow(ArchiveNode Node, int Depth, bool ShowFullPath = false)
 {
     public bool IsFolder => Node.IsFolder;
 
@@ -50,9 +50,14 @@ public sealed class BrowseViewModel : ObservableObject
     private string _search = string.Empty;
     private bool _isBusy;
     private string? _status;
+    private string? _searchError;
     private ArchiveFormat? _format;
     private ArchiveStatistics? _statistics;
     private EntryNameEncodingInfo? _nameEncoding;
+    private int? _legacyNameCodePage;
+    private CancellationTokenSource? _searchCancellation;
+    private CancellationTokenSource? _browseCancellation;
+    private long _searchGeneration;
     private CultureInfo _culture = CultureInfo.InvariantCulture;
     private ArchiveTestResult? _testResult;
     private bool _isTesting;
@@ -135,6 +140,7 @@ public sealed class BrowseViewModel : ObservableObject
             if (Set(ref _isBusy, value))
             {
                 Raise(nameof(CanExtractSelection));
+                Raise(nameof(CanPreviewSelection));
                 Raise(nameof(CanExtractAll));
                 Raise(nameof(CanTest));
                 Raise(nameof(CanAddEntries));
@@ -150,16 +156,25 @@ public sealed class BrowseViewModel : ObservableObject
         private set => Set(ref _status, value);
     }
 
+    public string? SearchError
+    {
+        get => _searchError;
+        private set => Set(ref _searchError, value);
+    }
+
+    public void DismissSearchError() => SearchError = null;
+
     public string Search
     {
         get => _search;
-        set
-        {
-            if (Set(ref _search, value))
-            {
-                Refresh();
-            }
-        }
+        set => _ = SearchAsync(value);
+    }
+
+    public async Task SearchAsync(string value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        Set(ref _search, value);
+        await RefreshAsync().ConfigureAwait(false);
     }
 
     /// <summary>Set by the shell so numbers format in the UI language.</summary>
@@ -181,6 +196,9 @@ public sealed class BrowseViewModel : ObservableObject
     public bool CanExtractAll => HasArchive && !IsBusy;
 
     public bool CanExtractSelection => HasArchive && !IsBusy && Selection.Count > 0;
+
+    public bool CanPreviewSelection => HasArchive && !IsBusy && Selection.Count == 1
+        && Selection[0] is { IsFolder: false, Entry: { IsRejected: false, Kind: EntryKind.File, Path: not null } };
 
     /// <summary>
     /// Whether this build can actually test the open archive.
@@ -360,9 +378,10 @@ public sealed class BrowseViewModel : ObservableObject
                 $"{folders} {text.FoldersLabel}",
             };
 
-            if (_root is { } root && root.TotalSize.Bytes > 0)
+            if (_statistics.TotalUncompressedSize.Bytes > 0)
             {
-                parts.Add(BidiText.IsolateAsLtr(root.TotalSize.ToDisplayString(CultureInfo.InvariantCulture)));
+                parts.Add(BidiText.IsolateAsLtr(
+                    _statistics.TotalUncompressedSize.ToDisplayString(CultureInfo.InvariantCulture)));
             }
 
             if (_statistics.RejectedEntryCount > 0)
@@ -393,22 +412,39 @@ public sealed class BrowseViewModel : ObservableObject
         }
     }
 
-    public async ValueTask<bool> OpenAsync(string archivePath, CancellationToken cancellationToken = default)
+    public ValueTask<bool> OpenAsync(string archivePath, CancellationToken cancellationToken = default) =>
+        OpenAsync(archivePath, legacyNameCodePage: null, cancellationToken);
+
+    public Task<ArchiveComparisonOutcome> CompareAsync(string leftArchivePath, string rightArchivePath, CancellationToken cancellationToken = default) =>
+        _workspace.CompareAsync(leftArchivePath, rightArchivePath, cancellationToken);
+
+    public async ValueTask<bool> OpenAsync(
+        string archivePath,
+        int? legacyNameCodePage,
+        CancellationToken cancellationToken = default)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
 
         IsBusy = true;
         Status = null;
+        SearchError = null;
+        CancelSearch();
+        CancelBrowse();
 
         try
         {
-            var listing = await _workspace.ListAsync(archivePath, cancellationToken).ConfigureAwait(false);
+            var listing = await _workspace.BrowseDirectoryAsync(new BrowseDirectoryRequest
+            {
+                ArchivePath = archivePath,
+                LegacyNameCodePage = legacyNameCodePage,
+            }, cancellationToken).ConfigureAwait(false);
 
             ArchivePath = archivePath;
             Format = listing.Format;
             Statistics = listing.Statistics;
             NameEncoding = listing.NameEncoding;
-            _root = ArchiveNode.BuildTree(listing.Entries);
+            _legacyNameCodePage = legacyNameCodePage;
+            _root = ArchiveNode.CreateRoot();
             _currentFolder = _root;
 
             // Nodes belong to the tree that produced them. The previous tree is gone the moment this
@@ -428,7 +464,7 @@ public sealed class BrowseViewModel : ObservableObject
             Raise(nameof(CanRemoveSelected));
             Raise(nameof(CanRenameSelected));
             Raise(nameof(SelectionSummary));
-            Refresh();
+            ApplyBrowseDirectory(listing);
             return true;
         }
         catch (ArchiveOperationException ex)
@@ -515,12 +551,16 @@ public sealed class BrowseViewModel : ObservableObject
 
     public void Reset()
     {
+        CancelSearch();
+        CancelBrowse();
         _root = null;
         _currentFolder = null;
         ArchivePath = null;
         Format = null;
         Statistics = null;
         NameEncoding = null;
+        _legacyNameCodePage = null;
+        SearchError = null;
         Rows.Clear();
         Breadcrumbs.Clear();
         Selection.Clear();
@@ -531,6 +571,7 @@ public sealed class BrowseViewModel : ObservableObject
         Raise(nameof(SummaryLine));
         Raise(nameof(CanExtractAll));
         Raise(nameof(CanExtractSelection));
+        Raise(nameof(CanPreviewSelection));
         Raise(nameof(CanGoUp));
         Raise(nameof(CanTest));
         Raise(nameof(CanAddEntries));
@@ -539,7 +580,7 @@ public sealed class BrowseViewModel : ObservableObject
     }
 
     /// <summary>Navigates into a folder. Files are ignored — opening one is a separate action.</summary>
-    public void Enter(ArchiveNode node)
+    public async Task EnterAsync(ArchiveNode node)
     {
         ArgumentNullException.ThrowIfNull(node);
         if (!node.IsFolder)
@@ -547,27 +588,57 @@ public sealed class BrowseViewModel : ObservableObject
             return;
         }
 
-        _currentFolder = node;
+        var target = _search.Length > 0 && _root is not null
+            ? EnsureFolderPath(node.Path)
+            : node;
+        if (target is null)
+        {
+            return;
+        }
+
+        IsBusy = true;
+        _currentFolder = target;
         Selection.Clear();
-        Refresh();
-        Raise(nameof(CanGoUp));
+        if (_search.Length > 0)
+        {
+            Set(ref _search, string.Empty);
+        }
+        try
+        {
+            await RefreshAsync().ConfigureAwait(false);
+            Raise(nameof(CanGoUp));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
-    public void GoUp()
+    public async Task GoUpAsync()
     {
         if (_root is null || _currentFolder is null || _currentFolder == _root)
         {
             return;
         }
 
-        var parentPath = _currentFolder.Path.Contains('/', StringComparison.Ordinal)
-            ? _currentFolder.Path[.._currentFolder.Path.LastIndexOf('/')]
+        IsBusy = true;
+        var leavingFolder = _currentFolder;
+        var parentPath = leavingFolder.Path.Contains('/', StringComparison.Ordinal)
+            ? leavingFolder.Path[..leavingFolder.Path.LastIndexOf('/')]
             : string.Empty;
 
+        leavingFolder.ReplaceChildren([]);
         _currentFolder = FindByPath(_root, parentPath) ?? _root;
         Selection.Clear();
-        Refresh();
-        Raise(nameof(CanGoUp));
+        try
+        {
+            await RefreshAsync().ConfigureAwait(false);
+            Raise(nameof(CanGoUp));
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     public void Select(IEnumerable<ArchiveNode> nodes)
@@ -581,9 +652,27 @@ public sealed class BrowseViewModel : ObservableObject
         }
 
         Raise(nameof(CanExtractSelection));
+        Raise(nameof(CanPreviewSelection));
         Raise(nameof(CanRemoveSelected));
         Raise(nameof(CanRenameSelected));
         Raise(nameof(SelectionSummary));
+    }
+
+    /// <summary>Extracts the one selected safe file into the app's private preview area.</summary>
+    public async Task<string?> PreviewSelectedAsync(CancellationToken cancellationToken = default)
+    {
+        if (!CanPreviewSelection || _archivePath is null || Selection[0].Entry?.Path is not { } entryPath)
+            return null;
+
+        IsBusy = true;
+        try
+        {
+            return await _workspace.PreviewAsync(_archivePath, entryPath.Value, cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
     }
 
     /// <summary>
@@ -609,16 +698,16 @@ public sealed class BrowseViewModel : ObservableObject
         List<string>? selected = null;
         if (selectionOnly)
         {
-            // The validated path, never the raw one, and refused entries contribute nothing: their
-            // Path is null by construction. The writer would refuse them again anyway - this simply
-            // does not ask it to.
-            selected = Selection
-                .SelectMany(static n => n.Files())
-                .Select(static n => n.Entry?.Path?.Value)
-                .Where(static p => p is not null)
-                .Select(static p => p!)
-                .Distinct(StringComparer.Ordinal)
-                .ToList();
+            var selectedPaths = Selection
+                .Where(static node => node.Entry?.IsRejected != true)
+                .Select(static node => new BrowseSelectionPath(node.Path, node.IsFolder))
+                .ToArray();
+            selected = [.. await _workspace.ResolveSelectedPathsAsync(new BrowseDirectoryRequest
+            {
+                ArchivePath = _archivePath,
+                ForceFormat = _format,
+                LegacyNameCodePage = _legacyNameCodePage,
+            }, selectedPaths, cancellationToken).ConfigureAwait(false)];
 
             if (selected.Count == 0)
             {
@@ -697,12 +786,12 @@ public sealed class BrowseViewModel : ObservableObject
     /// contribute nothing, for the same reason extraction skips them — the writer would refuse them
     /// again on its own account, and this simply does not ask it to.
     /// </remarks>
-    public ValueTask<ManageOutcome?> RemoveSelectedAsync(CancellationToken cancellationToken = default)
+    public async ValueTask<ManageOutcome?> RemoveSelectedAsync(CancellationToken cancellationToken = default)
     {
-        var removals = SelectedEntryPaths();
+        var removals = await SelectedEntryPathsAsync(cancellationToken).ConfigureAwait(false);
         return removals.Count == 0
-            ? ValueTask.FromResult<ManageOutcome?>(null)
-            : ManageAsync(removals, [], [], cancellationToken);
+            ? null
+            : await ManageAsync(removals, [], [], cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -752,13 +841,24 @@ public sealed class BrowseViewModel : ObservableObject
     }
 
     /// <summary>Every real, non-rejected file under the current selection, by its archive path.</summary>
-    private List<string> SelectedEntryPaths() =>
-        [.. Selection
-            .SelectMany(static n => n.Files())
-            .Select(static n => n.Entry?.Path?.Value)
-            .Where(static p => p is not null)
-            .Select(static p => p!)
-            .Distinct(StringComparer.Ordinal)];
+    private async Task<List<string>> SelectedEntryPathsAsync(CancellationToken cancellationToken)
+    {
+        if (_archivePath is null)
+        {
+            return [];
+        }
+
+        var selectedPaths = Selection
+            .Where(static node => node.Entry?.IsRejected != true)
+            .Select(static node => new BrowseSelectionPath(node.Path, node.IsFolder))
+            .ToArray();
+        return [.. await _workspace.ResolveSelectedPathsAsync(new BrowseDirectoryRequest
+        {
+            ArchivePath = _archivePath,
+            ForceFormat = _format,
+            LegacyNameCodePage = _legacyNameCodePage,
+        }, selectedPaths, cancellationToken).ConfigureAwait(false)];
+    }
 
     /// <summary>
     /// Rewrites the open archive and, on success, reopens it so the screen shows what is actually there.
@@ -785,6 +885,7 @@ public sealed class BrowseViewModel : ObservableObject
 
         try
         {
+            await _workspace.CloseBrowseSessionAsync(cancellationToken).ConfigureAwait(false);
             var options = CompressionOptions.ForProfile(format, CompressionProfile.Balanced);
             var id = _workspace.StartManage(_archivePath, entriesToRemove, entriesToRename, sourcesToAdd, options);
             _operations?.Track(id, OperationType.Add, ArchiveDisplayName ?? _archivePath);
@@ -805,7 +906,7 @@ public sealed class BrowseViewModel : ObservableObject
             // The rewrite publishes under the same path it was asked to update, so reopening it is a
             // plain re-read - never a new archive the screen would have to notice and switch to.
             // OpenAsync clears Status on its own way in, so the success message is set after it returns.
-            await OpenAsync(outcome.ArchivePath, cancellationToken).ConfigureAwait(false);
+            await OpenAsync(outcome.ArchivePath, _legacyNameCodePage, cancellationToken).ConfigureAwait(false);
             Status = LocalizedStrings.For(UiLanguage.ForCulture(_culture)).ManageDone;
             return outcome;
         }
@@ -821,18 +922,19 @@ public sealed class BrowseViewModel : ObservableObject
     }
 
     /// <summary>
-    /// Rebuilds the visible rows: the current folder, or search results across the whole archive.
+    /// Rebuilds the visible rows: the current folder, or application-layer search results.
     /// </summary>
     /// <remarks>
-    /// Searching is a filter over the listing already in memory, which is why it costs nothing —
-    /// listing an archive never extracted anything in the first place. The comparison is
-    /// culture-aware because this is display, and it is applied to names only, never to a path being
-    /// judged.
+    /// Search uses the same ordinal, path-aware metadata contract as the CLI. It streams no file
+    /// contents and cancels superseded requests as the user continues typing.
     /// </remarks>
-    private void Refresh()
+    private async Task RefreshAsync()
     {
+        CancelSearch();
+        CancelBrowse();
         Rows.Clear();
         Breadcrumbs.Clear();
+        SearchError = null;
 
         if (_root is null || _currentFolder is null)
         {
@@ -841,17 +943,131 @@ public sealed class BrowseViewModel : ObservableObject
 
         if (_search.Length > 0)
         {
-            foreach (var match in _root.Files()
-                .Concat(Descendants(_root).Where(static n => n.IsFolder))
-                .Where(n => Matches(n.Name, _search))
-                .OrderBy(static n => n.Path, StringComparer.Ordinal))
+            var archivePath = ArchivePath;
+            var format = Format;
+            var searchText = _search;
+            if (archivePath is null || format is null)
             {
-                Rows.Add(new BrowseRow(match, Depth: 0));
+                return;
+            }
+
+            var requestNumber = Interlocked.Increment(ref _searchGeneration);
+            var cancellation = new CancellationTokenSource();
+            _searchCancellation = cancellation;
+            Status = null;
+
+            try
+            {
+                var outcome = await _workspace.SearchAsync(new SearchRequest
+                {
+                    ArchivePath = archivePath,
+                    ForceFormat = format,
+                    LegacyNameCodePage = _legacyNameCodePage,
+                    NameContains = searchText,
+                }, cancellation.Token).ConfigureAwait(false);
+
+                if (cancellation.IsCancellationRequested || requestNumber != Volatile.Read(ref _searchGeneration))
+                {
+                    return;
+                }
+
+                var results = ArchiveNode.BuildTree(outcome.Matches);
+                foreach (var match in Descendants(results)
+                    .Where(static node => node.Entry is not null)
+                    .OrderBy(static node => node.Path, StringComparer.Ordinal))
+                {
+                    Rows.Add(new BrowseRow(match, Depth: 0, ShowFullPath: true));
+                }
+            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+            {
+                // A newer query or navigation replaced this result.
+            }
+            catch (Exception exception) when (exception is ArchiveOperationException or IOException or UnauthorizedAccessException)
+            {
+                if (requestNumber == Volatile.Read(ref _searchGeneration))
+                {
+                    SearchError = exception is ArchiveOperationException archiveException
+                        ? archiveException.Error.TechnicalDetail
+                        : exception.Message;
+                }
+            }
+            finally
+            {
+                if (ReferenceEquals(_searchCancellation, cancellation))
+                {
+                    _searchCancellation = null;
+                }
+
+                cancellation.Dispose();
             }
 
             return;
         }
 
+        var archivePathForBrowse = ArchivePath;
+        if (archivePathForBrowse is null)
+        {
+            return;
+        }
+
+        var folderForBrowse = _currentFolder;
+        var folderPathForBrowse = folderForBrowse.Path;
+        var browseCancellation = new CancellationTokenSource();
+        _browseCancellation = browseCancellation;
+
+        try
+        {
+            var outcome = await _workspace.BrowseDirectoryAsync(new BrowseDirectoryRequest
+            {
+                ArchivePath = archivePathForBrowse,
+                ForceFormat = Format,
+                LegacyNameCodePage = _legacyNameCodePage,
+                DirectoryPath = folderPathForBrowse,
+            }, browseCancellation.Token).ConfigureAwait(false);
+            if (browseCancellation.IsCancellationRequested
+                || !string.Equals(ArchivePath, archivePathForBrowse, StringComparison.Ordinal)
+                || !ReferenceEquals(_currentFolder, folderForBrowse))
+            {
+                return;
+            }
+
+            ApplyBrowseDirectory(outcome);
+        }
+        catch (OperationCanceledException) when (browseCancellation.IsCancellationRequested)
+        {
+            // A newer folder request superseded this scan.
+        }
+        catch (Exception exception) when (exception is ArchiveOperationException or IOException or UnauthorizedAccessException)
+        {
+            Status = exception is ArchiveOperationException archiveException
+                ? archiveException.Error.TechnicalDetail
+                : exception.Message;
+        }
+        finally
+        {
+            if (ReferenceEquals(_browseCancellation, browseCancellation))
+            {
+                _browseCancellation = null;
+            }
+
+            browseCancellation.Dispose();
+        }
+    }
+
+    private void ApplyBrowseDirectory(BrowseDirectoryOutcome outcome)
+    {
+        if (_currentFolder is null)
+        {
+            return;
+        }
+
+        Format = outcome.Format;
+        Statistics = outcome.Statistics;
+        NameEncoding = outcome.NameEncoding;
+        _currentFolder.ReplaceChildren(outcome.Items.Select(ArchiveNode.FromBrowseItem));
+        Rows.Clear();
+        Breadcrumbs.Clear();
         foreach (var crumb in PathTo(_currentFolder))
         {
             Breadcrumbs.Add(crumb);
@@ -861,10 +1077,58 @@ public sealed class BrowseViewModel : ObservableObject
         {
             Rows.Add(new BrowseRow(child, Depth: 0));
         }
+
     }
 
-    private bool Matches(string name, string term) =>
-        _culture.CompareInfo.IndexOf(name, term, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0;
+    private ArchiveNode EnsureFolderPath(string path)
+    {
+        if (_root is null || path.Length == 0)
+        {
+            return _root ?? throw new InvalidOperationException("No archive is open.");
+        }
+
+        var current = _root;
+        var walked = string.Empty;
+        foreach (var segment in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        {
+            walked = walked.Length == 0 ? segment : walked + "/" + segment;
+            var child = current.Children.FirstOrDefault(item => string.Equals(item.Path, walked, StringComparison.Ordinal));
+            if (child is null)
+            {
+                child = ArchiveNode.CreateFolder(segment, walked);
+                current.AddChild(child);
+            }
+
+            current = child;
+        }
+
+        return current;
+    }
+
+    private void CancelSearch()
+    {
+        Interlocked.Increment(ref _searchGeneration);
+        var pending = _searchCancellation;
+        _searchCancellation = null;
+        if (pending is not null)
+        {
+            try
+            {
+                pending.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // The completed request disposed its source as navigation cancelled it.
+            }
+        }
+    }
+
+    private void CancelBrowse()
+    {
+        var pending = _browseCancellation;
+        _browseCancellation = null;
+        pending?.Cancel();
+    }
 
     private static IEnumerable<ArchiveNode> Descendants(ArchiveNode node)
     {

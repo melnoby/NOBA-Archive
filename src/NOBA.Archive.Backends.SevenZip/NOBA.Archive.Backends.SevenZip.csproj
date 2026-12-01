@@ -8,10 +8,22 @@
     -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NobaUsesExtensions>true</NobaUsesExtensions>
+    <NobaSevenZipArchitecture Condition="'$(Platform)' == 'arm64' or '$(RuntimeIdentifier)' == 'win-arm64'">arm64</NobaSevenZipArchitecture>
+    <NobaSevenZipArchitecture Condition="'$(NobaSevenZipArchitecture)' == '' and ('$(OS)' == 'Windows_NT' or '$(RuntimeIdentifier)' == 'win-x64')">x64</NobaSevenZipArchitecture>
   </PropertyGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\NOBA.Archive.Core\NOBA.Archive.Core.csproj" />
+  </ItemGroup>
+
+  <!-- Keep 7-Zip as a loose, replaceable native dependency beside the host executable. -->
+  <ItemGroup Condition="'$(NobaSevenZipArchitecture)' != '' and Exists('$(MSBuildThisFileDirectory)..\..\native\$(NobaSevenZipArchitecture)\7z.dll')">
+    <Content Include="$(MSBuildThisFileDirectory)..\..\native\$(NobaSevenZipArchitecture)\7z.dll">
+      <Link>7z.dll</Link>
+      <TargetPath>7z.dll</TargetPath>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
   </ItemGroup>
 
 </Project>

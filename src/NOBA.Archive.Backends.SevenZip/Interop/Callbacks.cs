@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using NOBA.Archive.Core.Abstractions;
+using NOBA.Archive.Core.Primitives;
 
 namespace NOBA.Archive.Backends.SevenZip.Interop;
 
@@ -51,7 +53,77 @@ public sealed unsafe class PasswordProvider : ComObjectBase
                 return Hresult.E_INVALIDARG;
             }
 
-            *password = BStr.Allocate(new string(instance._password));
+            *password = BStr.Allocate(instance._password);
+            return Hresult.S_OK;
+        }
+        catch
+        {
+            return Hresult.E_FAIL;
+        }
+    }
+}
+
+/// <summary>
+/// <c>IArchiveRequestMemoryUseCallback</c>.
+/// </summary>
+/// <remarks>
+/// 7-Zip requests permission before using decoder memory. The budget is checked against that native
+/// request, before the decoder allocates it; metadata estimates are neither needed nor trusted.
+/// </remarks>
+internal sealed unsafe class MemoryUseCallback : ComObjectBase
+{
+    private const uint Allow = 1 << 0;
+    private const uint Stop = 1 << 1;
+    private const uint LimitExceeded = 1 << 10;
+
+    private readonly IResourceGuard _guard;
+    private GuardVerdict? _trip;
+
+    public MemoryUseCallback(IResourceGuard guard) => _guard = guard;
+
+    public GuardVerdict? Trip => Volatile.Read(ref _trip);
+
+    protected override int MethodCount => 4;
+
+    protected override bool Supports(in Guid iid) => iid == Iid.IArchiveRequestMemoryUseCallback;
+
+    protected override void FillVtable(nint* vtable) =>
+        vtable[3] = (nint)(delegate* unmanaged<void*, uint, uint, uint, void*, ulong, ulong*, uint*, int>)&RequestMemoryUseThunk;
+
+    [UnmanagedCallersOnly]
+    private static int RequestMemoryUseThunk(
+        void* self,
+        uint flags,
+        uint indexType,
+        uint index,
+        void* path,
+        ulong requiredSize,
+        ulong* allowedSize,
+        uint* answerFlags)
+    {
+        _ = flags;
+        _ = indexType;
+        _ = index;
+        _ = path;
+
+        try
+        {
+            if (allowedSize is null || answerFlags is null)
+            {
+                return Hresult.E_INVALIDARG;
+            }
+
+            var instance = Resolve<MemoryUseCallback>(self);
+            var requested = requiredSize > long.MaxValue ? long.MaxValue : (long)requiredSize;
+            var verdict = instance._guard.CheckMemoryBudget(ByteSize.FromBytes(requested));
+            if (!verdict.IsTripped)
+            {
+                *answerFlags = Allow;
+                return Hresult.S_OK;
+            }
+
+            Interlocked.CompareExchange(ref instance._trip, verdict, null);
+            *answerFlags = Stop | LimitExceeded;
             return Hresult.S_OK;
         }
         catch
@@ -74,11 +146,19 @@ public sealed unsafe class PasswordProvider : ComObjectBase
 public sealed unsafe class OpenCallback : ComObjectBase
 {
     private readonly char[]? _password;
+    private readonly MemoryUseCallback _memoryUse;
     private PasswordProvider? _provider;
 
-    public OpenCallback(char[]? password) => _password = password;
+    public OpenCallback(char[]? password, IResourceGuard resourceGuard)
+    {
+        ArgumentNullException.ThrowIfNull(resourceGuard);
+        _password = password;
+        _memoryUse = new MemoryUseCallback(resourceGuard);
+    }
 
     public int PasswordRequests { get; private set; }
+
+    public GuardVerdict? MemoryBudgetTrip => _memoryUse.Trip;
 
     protected override int MethodCount => 5;
 
@@ -86,6 +166,11 @@ public sealed unsafe class OpenCallback : ComObjectBase
 
     protected override nint QueryOtherInterface(in Guid iid)
     {
+        if (iid == Iid.IArchiveRequestMemoryUseCallback)
+        {
+            return _memoryUse.Pointer;
+        }
+
         if (iid != Iid.ICryptoGetTextPassword || _password is null)
         {
             return 0;
@@ -101,7 +186,11 @@ public sealed unsafe class OpenCallback : ComObjectBase
         vtable[4] = (nint)(delegate* unmanaged<void*, ulong*, ulong*, int>)&SetCompletedThunk;
     }
 
-    protected override void DisposeCore() => _provider?.Dispose();
+    protected override void DisposeCore()
+    {
+        _provider?.Dispose();
+        _memoryUse.Dispose();
+    }
 
     [UnmanagedCallersOnly]
     private static int SetTotalThunk(void* self, ulong* files, ulong* bytes) => Hresult.S_OK;

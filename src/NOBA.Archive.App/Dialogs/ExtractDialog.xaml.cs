@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using NOBA.Archive.Core.Formats;
+using NOBA.Archive.Presentation.Bidi;
 using NOBA.Archive.Presentation.Interaction;
 using Windows.Storage;
 using Windows.Storage.Pickers;
@@ -29,6 +30,7 @@ public sealed partial class ExtractDialog : ContentDialog
     private readonly ExtractPrompt _prompt;
     private readonly nint _ownerWindow;
     private string? _destination;
+    private readonly string? _archiveFolder;
 
     public ExtractDialog(ExtractPrompt prompt, nint ownerWindow)
     {
@@ -38,6 +40,7 @@ public sealed partial class ExtractDialog : ContentDialog
 
         _prompt = prompt;
         _ownerWindow = ownerWindow;
+        _archiveFolder = prompt.ArchiveFolder;
 
         FlowDirection = prompt.IsRightToLeft ? WinUiFlowDirection.RightToLeft : WinUiFlowDirection.LeftToRight;
         FontFamily = new Microsoft.UI.Xaml.Media.FontFamily(prompt.FontFamily);
@@ -54,6 +57,8 @@ public sealed partial class ExtractDialog : ContentDialog
 
         DestinationLabel.Text = prompt.DestinationLabel;
         ChooseButton.Content = prompt.ChooseLabel;
+        ExtractHereButton.Content = prompt.UseArchiveFolderLabel;
+        ExtractHereButton.IsEnabled = _archiveFolder is { Length: > 0 };
 
         ConflictLabel.Text = prompt.ConflictLabel;
         ConflictHint.Text = prompt.ConflictHint;
@@ -65,7 +70,7 @@ public sealed partial class ExtractDialog : ContentDialog
 
         ConflictBox.SelectedIndex = prompt.SelectedConflictIndex;
 
-        _destination = prompt.Destination;
+        _destination = prompt.DestinationValue;
         RenderDestination();
     }
 
@@ -89,7 +94,7 @@ public sealed partial class ExtractDialog : ContentDialog
     private void RenderDestination()
     {
         DestinationText.Text = _destination is { Length: > 0 } destination
-            ? destination
+            ? BidiText.IsolateAsLtr(destination)
             : _prompt.NoDestinationLabel;
 
         // Nothing can be extracted to nowhere, and the button says so rather than accepting a click
@@ -108,5 +113,16 @@ public sealed partial class ExtractDialog : ContentDialog
             _destination = folder.Path;
             RenderDestination();
         }
+    }
+
+    private void OnExtractHere(object sender, RoutedEventArgs e)
+    {
+        if (_archiveFolder is not { Length: > 0 } folder)
+        {
+            return;
+        }
+
+        _destination = folder;
+        RenderDestination();
     }
 }

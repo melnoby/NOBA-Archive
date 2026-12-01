@@ -105,7 +105,7 @@ internal sealed class WindowDialogHost : IPasswordDialog, IConflictDialog, IExtr
 
         var result = await ShowDialogAsync<ConfirmDialog, object>(
                 _ => new ConfirmDialog(prompt),
-                static (dialog, outcome) => dialog.Confirmed(outcome) ? ConfirmedSentinel : null,
+                static (dialog, outcome) => ConfirmDialog.Confirmed(outcome) ? ConfirmedSentinel : null,
                 cancellationToken)
             .ConfigureAwait(false);
 

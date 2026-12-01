@@ -24,7 +24,7 @@ namespace NOBA.Archive.Infrastructure.FileSystem;
 /// </para>
 /// <list type="number">
 /// <item>Refuse an entry the archive already declared unusable, or one the path policy rejects.</item>
-/// <item>Refuse link entries unless the link policy explicitly allows them.</item>
+/// <item>Refuse all archive link entries; link creation is not implemented.</item>
 /// <item>Create directories one component at a time, refusing any component that is already a reparse
 /// point — that is what stops a junction planted in the destination from redirecting the write.</item>
 /// <item>Resolve conflicts through the single conflict service, never ad hoc.</item>
@@ -275,13 +275,14 @@ public sealed partial class ExtractionWriter : IExtractionWriter
             return false;
         }
 
-        if (entry.IsLink && options.LinkPolicy != LinkPolicy.WhenInsideDestination)
+        if (entry.IsLink)
         {
-            // Default is Never. "Always create" is not an option the product offers (T2).
+            // Link materialization is not implemented. Refuse every link instead of allowing a
+            // policy name to imply that a symbolic link was created when this writer only writes files.
             blocked = EntryWriteResult.Blocked(new PathRejection(
                 PathRejectionReason.LinkRefused,
                 entry.RawPath,
-                $"Link entries are not created under the '{options.LinkPolicy}' policy."));
+                $"Link entries are unsupported and were refused (policy: '{options.LinkPolicy}')."));
             return false;
         }
 
@@ -293,19 +294,6 @@ public sealed partial class ExtractionWriter : IExtractionWriter
         }
 
         var validated = validation.Path!.Value.FullPath;
-
-        if (entry.IsLink &&
-            !_pathPolicy.IsLinkTargetInsideDestination(
-                entry.LinkTarget ?? string.Empty,
-                Path.GetDirectoryName(validated) ?? options.DestinationRoot,
-                options.DestinationRoot))
-        {
-            blocked = EntryWriteResult.Blocked(new PathRejection(
-                PathRejectionReason.LinkRefused,
-                entry.RawPath,
-                "The link target resolves outside the destination folder."));
-            return false;
-        }
 
         // Flattening still goes through the policy first: the name has to be safe either way.
         destination = options.PreserveDirectoryStructure

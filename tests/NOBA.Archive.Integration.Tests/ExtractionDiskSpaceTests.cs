@@ -34,11 +34,11 @@ public sealed class ExtractionDiskSpaceTests
         using var sandbox = new TempDirectory("EXT-017");
         var source = sandbox.Combine("payload", "notes.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(source)!);
-        await File.WriteAllTextAsync(source, new string('a', 4096));
+        await File.WriteAllTextAsync(source, new string('a', 4096), Xunit.TestContext.Current.CancellationToken);
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [Path.GetDirectoryName(source)!]);
+        await buildEngine.CreateAsync(archive, [Path.GetDirectoryName(source)!], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
@@ -50,7 +50,7 @@ public sealed class ExtractionDiskSpaceTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, destination));
+            async () => await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.DiskFull, failure.Error.Code);
         Assert.False(Directory.Exists(destination), "a refused extraction created the destination tree");

@@ -14,12 +14,15 @@
     <RootNamespace>NOBA.Archive.App</RootNamespace>
     <AssemblyName>NOBA.Archive.App</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\NOBA_Archive.ico</ApplicationIcon>
     <Platforms>x64;arm64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
 
     <!-- Unpackaged, per ADR-0002: an EXE the user can run, with the MSI doing the installing. -->
     <WindowsPackageType>None</WindowsPackageType>
+    <!-- Ship the Windows App SDK runtime beside the unpackaged EXE so MSI has no runtime prerequisite. -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
 
     <Nullable>enable</Nullable>
@@ -27,6 +30,14 @@
     <LangVersion>latest</LangVersion>
     <NobaUsesExtensions>true</NobaUsesExtensions>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Content Include="Assets\NOBA_Archive_24x24.png">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+    </Content>
+    <InternalsVisibleTo Include="NOBA.Archive.App.Tests" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" />

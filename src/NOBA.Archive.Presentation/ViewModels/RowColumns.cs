@@ -86,7 +86,9 @@ public static class RowColumnFormatter
         var entry = node.Entry;
 
         return new RowColumns(
-            Name: node.DisplayName,
+            Name: row.ShowFullPath
+                ? BidiText.IsolateAsLtr(entry?.DisplayPath ?? node.Path)
+                : node.DisplayName,
             TypeLabel: TypeOf(node.Name, row.IsFolder, text),
             Size: row.IsFolder ? NotApplicable : Bytes(entry?.UncompressedSize.Bytes, culture),
             PackedSize: row.IsFolder ? NotApplicable : Bytes(entry?.CompressedSize.Bytes, culture),
@@ -97,7 +99,7 @@ public static class RowColumnFormatter
             IsRejected: row.IsRejected,
             IsEncrypted: row.IsEncrypted,
             StateLabel: row.IsRejected ? text.BlockedLabel : row.IsEncrypted ? text.EncryptedLabel : null,
-            StateDetail: row.RejectionDetail);
+            StateDetail: entry?.Rejection is { } rejection ? text.RejectionReason(rejection.Reason) : null);
     }
 
     /// <summary>

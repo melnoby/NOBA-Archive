@@ -32,5 +32,5 @@ public sealed partial class ConfirmDialog : ContentDialog
     }
 
     /// <summary>True only when the person pressed the primary button.</summary>
-    public bool Confirmed(ContentDialogResult result) => result == ContentDialogResult.Primary;
+    public static bool Confirmed(ContentDialogResult result) => result == ContentDialogResult.Primary;
 }

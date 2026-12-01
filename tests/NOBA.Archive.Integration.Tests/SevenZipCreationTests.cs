@@ -4,6 +4,7 @@ using NOBA.Archive.Backends.SevenZip;
 using NOBA.Archive.Core.Errors;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Primitives;
+using NOBA.Archive.Security;
 using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
@@ -100,26 +101,49 @@ public sealed class SevenZipCreationTests
         var archive = sandbox.Combine("out.7z");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.CreateAsync(
-            archive,
-            [root],
-            CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast));
+        var outcome = await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(expected.Count, outcome.EntriesAdded);
 
         var signature = new byte[6];
         await using (var stream = File.OpenRead(archive))
         {
-            Assert.Equal(6, await stream.ReadAsync(signature));
+            Assert.Equal(6, await stream.ReadAsync(signature, Xunit.TestContext.Current.CancellationToken));
         }
 
         Assert.Equal<byte[]>([0x37, 0x7A, 0xBC, 0xAF, 0x27, 0x1C], signature);
 
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(ArchiveFormat.SevenZip, listing.Format);
         Assert.Equal(
             expected.Keys.OrderBy(static k => k, StringComparer.Ordinal),
             listing.Entries.Where(static e => !e.IsDirectory).Select(static e => e.DisplayPath).OrderBy(static k => k, StringComparer.Ordinal));
+    }
+
+    /// <summary>L33: separate native writer objects can create and validate archives concurrently.</summary>
+    [Fact]
+    public async Task Independent_7z_archives_can_be_created_concurrently()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("7ZC-concurrent-create");
+        var source = sandbox.Combine("parallel-source.txt");
+        await File.WriteAllTextAsync(source, "independent native writer fixture", Xunit.TestContext.Current.CancellationToken);
+        var targets = Enumerable.Range(0, 4)
+            .Select(index => sandbox.Combine($"parallel-{index}.7z"))
+            .ToArray();
+        var options = CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast);
+        await using var engine = new EngineFixture(password: null, maxConcurrentOperations: 4);
+
+        var outcomes = await Task.WhenAll(
+            targets.Select(target => engine.CreateAsync(target, [source], options).AsTask()));
+        Assert.All(outcomes, outcome => Assert.Equal(1, outcome.EntriesAdded));
+
+        var integrity = await Task.WhenAll(targets.Select(target => engine.TestAsync(target).AsTask()));
+        Assert.All(integrity, result => Assert.Equal(ArchiveTestStatus.Valid, result.Status));
     }
 
     /// <summary>7ZC-002: create → open → extract → compare, byte for byte.</summary>
@@ -137,12 +161,9 @@ public sealed class SevenZipCreationTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(
-            archive,
-            [root],
-            CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Balanced));
+        await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.False(outcome.HadBlockedEntries);
 
         var actual = ReadTree(destination);
@@ -168,9 +189,9 @@ public sealed class SevenZipCreationTests
         var archive = sandbox.Combine("out.7z");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast));
+        await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var result = await engine.TestAsync(archive);
+        var result = await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(ArchiveTestStatus.Valid, result.Status);
         Assert.Empty(result.Findings);
     }
@@ -194,7 +215,7 @@ public sealed class SevenZipCreationTests
         var root = sandbox.Combine("source");
         Directory.CreateDirectory(root);
         var file = Path.Combine(root, "stamped.txt");
-        await File.WriteAllTextAsync(file, "content");
+        await File.WriteAllTextAsync(file, "content", Xunit.TestContext.Current.CancellationToken);
 
         var stamp = new DateTime(2019, 3, 14, 15, 9, 26, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(file, stamp);
@@ -203,8 +224,8 @@ public sealed class SevenZipCreationTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast));
-        await engine.ExtractAsync(archive, destination);
+        await engine.CreateAsync(archive, [root], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var extracted = File.GetLastWriteTimeUtc(Path.Combine(destination, "source", "stamped.txt"));
         Assert.True(
@@ -228,7 +249,7 @@ public sealed class SevenZipCreationTests
         // Highly compressible: at level 0 this is stored, at level 9 it nearly vanishes. An option that
         // never arrives produces two identical files, which is the failure being tested for.
         var text = string.Concat(Enumerable.Repeat("the quick brown fox jumps over the lazy dog\n", 4000));
-        await File.WriteAllTextAsync(Path.Combine(root, "repetitive.txt"), text);
+        await File.WriteAllTextAsync(Path.Combine(root, "repetitive.txt"), text, Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
 
@@ -240,14 +261,14 @@ public sealed class SevenZipCreationTests
             Format = ArchiveFormat.SevenZip,
             Profile = CompressionProfile.Custom,
             Level = CompressionLevel.Store,
-        });
+        }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         await engine.CreateAsync(packed, [root], new CompressionOptions
         {
             Format = ArchiveFormat.SevenZip,
             Profile = CompressionProfile.Custom,
             Level = CompressionLevel.Maximum,
-        });
+        }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var storedSize = new FileInfo(stored).Length;
         var packedSize = new FileInfo(packed).Length;
@@ -283,9 +304,7 @@ public sealed class SevenZipCreationTests
         // non-solid compresses each alone. The size gap is the observable difference.
         for (var i = 0; i < 40; i++)
         {
-            await File.WriteAllTextAsync(
-                Path.Combine(root, $"f{i}.txt"),
-                string.Concat(Enumerable.Repeat($"line {i} of a fairly repetitive file\n", 200)));
+            await File.WriteAllTextAsync(Path.Combine(root, $"f{i}.txt"), string.Concat(Enumerable.Repeat($"line {i} of a fairly repetitive file\n", 200)), Xunit.TestContext.Current.CancellationToken);
         }
 
         await using var engine = new EngineFixture();
@@ -300,8 +319,8 @@ public sealed class SevenZipCreationTests
             Level = CompressionLevel.Normal,
         };
 
-        await engine.CreateAsync(solid, [root], baseline with { Solid = true });
-        await engine.CreateAsync(nonSolid, [root], baseline with { Solid = false });
+        await engine.CreateAsync(solid, [root], baseline with { Solid = true }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        await engine.CreateAsync(nonSolid, [root], baseline with { Solid = false }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var solidSize = new FileInfo(solid).Length;
         var nonSolidSize = new FileInfo(nonSolid).Length;
@@ -311,8 +330,8 @@ public sealed class SevenZipCreationTests
             $"solid produced {solidSize} bytes and non-solid {nonSolidSize}: the solid flag is not reaching the backend");
 
         // Both still have to be readable, which is the other half of "the option was applied correctly".
-        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(solid)).Status);
-        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(nonSolid)).Status);
+        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(solid, Xunit.TestContext.Current.CancellationToken)).Status);
+        Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(nonSolid, Xunit.TestContext.Current.CancellationToken)).Status);
     }
 
     /// <summary>7ZC-007: an encrypted archive needs its password, and works with it.</summary>
@@ -336,7 +355,7 @@ public sealed class SevenZipCreationTests
                 Profile = CompressionProfile.Custom,
                 Level = CompressionLevel.Fastest,
                 Encryption = EncryptionAlgorithm.Aes256,
-            });
+            }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
         // Without the password: the file list is readable (the header is not encrypted) and the content
@@ -344,20 +363,24 @@ public sealed class SevenZipCreationTests
         // that it does not succeed.
         await using (var wrong = new EngineFixture())
         {
-            var listing = await wrong.ListAsync(archive);
+            var listing = await wrong.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
             Assert.NotEmpty(listing.Entries);
             Assert.Contains(listing.Entries, static e => e.IsEncrypted);
 
             await Assert.ThrowsAsync<ArchiveOperationException>(
-                async () => await wrong.ExtractAsync(archive, sandbox.Combine("denied")));
+                async () => await wrong.ExtractAsync(
+                    archive, sandbox.Combine("denied"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
         }
 
         await using (var engine = new EngineFixture("correct horse battery staple"))
         {
-            Assert.Equal(ArchiveTestStatus.Valid, (await engine.TestAsync(archive)).Status);
+            Assert.Equal(
+                ArchiveTestStatus.Valid,
+                (await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken)).Status);
 
             var destination = sandbox.Combine("dest");
-            await engine.ExtractAsync(archive, destination);
+            await engine.ExtractAsync(
+                archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
             var actual = ReadTree(destination);
             foreach (var (path, bytes) in expected)
@@ -380,7 +403,9 @@ public sealed class SevenZipCreationTests
         using var sandbox = new TempDirectory("7ZC-008");
         var root = sandbox.Combine("source");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "confidential.txt"), "nothing to see");
+        await File.WriteAllTextAsync(
+            Path.Combine(root, "confidential.txt"), "nothing to see",
+            Xunit.TestContext.Current.CancellationToken);
 
         var archive = sandbox.Combine("sealed.7z");
 
@@ -393,19 +418,19 @@ public sealed class SevenZipCreationTests
                 Level = CompressionLevel.Fastest,
                 Encryption = EncryptionAlgorithm.Aes256,
                 EncryptFileNames = true,
-            });
+            }, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
         await using (var wrong = new EngineFixture())
         {
             var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-                async () => await wrong.ListAsync(archive));
+                async () => await wrong.ListAsync(archive, Xunit.TestContext.Current.CancellationToken));
             Assert.Equal(ArchiveErrorCode.PasswordRequired, failure.Error.Code);
         }
 
         await using (var engine = new EngineFixture("hunter2"))
         {
-            var listing = await engine.ListAsync(archive);
+            var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
             Assert.Contains(listing.Entries, static e => e.DisplayPath.EndsWith("confidential.txt", StringComparison.Ordinal));
         }
     }
@@ -427,7 +452,8 @@ public sealed class SevenZipCreationTests
         using var sandbox = new TempDirectory("7ZC-009");
         var root = sandbox.Combine("source");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "content");
+        await File.WriteAllTextAsync(
+            Path.Combine(root, "a.txt"), "content", Xunit.TestContext.Current.CancellationToken);
 
         var archive = sandbox.Combine("nope.7z");
 
@@ -437,7 +463,7 @@ public sealed class SevenZipCreationTests
             {
                 Format = ArchiveFormat.SevenZip,
                 Encryption = EncryptionAlgorithm.Aes256,
-            }));
+            }, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.PasswordRequired, failure.Error.Code);
         Assert.False(File.Exists(archive), "a refused creation left an archive behind");
@@ -455,14 +481,16 @@ public sealed class SevenZipCreationTests
         using var sandbox = new TempDirectory("7ZC-010");
         var root = sandbox.Combine("source");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "content");
+        await File.WriteAllTextAsync(
+            Path.Combine(root, "a.txt"), "content", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
             async () => await engine.CreateAsync(
                 sandbox.Combine("impossible.rar"),
                 [root],
-                CompressionOptions.ForProfile(ArchiveFormat.Rar, CompressionProfile.Balanced)));
+                CompressionOptions.ForProfile(ArchiveFormat.Rar, CompressionProfile.Balanced),
+                cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.UnsupportedOperation, failure.Error.Code);
     }
@@ -487,7 +515,7 @@ public sealed class SevenZipCreationTests
         using var sandbox = new TempDirectory("7ZC-011");
         var root = sandbox.Combine("source");
         Directory.CreateDirectory(root);
-        await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(root, "a.txt"), "content", Xunit.TestContext.Current.CancellationToken);
 
         var archive = sandbox.Combine("split.7z");
 
@@ -497,7 +525,7 @@ public sealed class SevenZipCreationTests
             {
                 Format = ArchiveFormat.SevenZip,
                 VolumeSize = ByteSize.FromBytes(1024 * 1024),
-            }));
+            }, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.False(File.Exists(archive), "a refused creation left an archive behind");
     }
@@ -517,7 +545,7 @@ public sealed class SevenZipCreationTests
             return;
         }
 
-        using var backend = new SevenZipBackend(new NullFormatDetector(), configuredLibraryPath: null);
+        using var backend = new SevenZipBackend(new NullFormatDetector(), configuredLibraryPath: null, new ResourceGuard());
         var capabilities = backend.GetCapabilities(ArchiveFormat.SevenZip);
 
         Assert.True(capabilities.Has(ArchiveCapabilities.Create));

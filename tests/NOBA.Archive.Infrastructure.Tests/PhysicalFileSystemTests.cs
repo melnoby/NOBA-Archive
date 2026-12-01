@@ -55,7 +55,7 @@ public sealed class PhysicalFileSystemTests : IDisposable
             seenNames.Add(enumerator.Current.Name);
         }
 
-        Assert.False(seenNames.Contains(Path.GetFileName(remainingPath)));
+        Assert.DoesNotContain(Path.GetFileName(remainingPath), seenNames);
     }
 
     /// <summary>The ordinary case is untouched: nothing races, every real entry is still reported.</summary>

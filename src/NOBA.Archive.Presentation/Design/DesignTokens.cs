@@ -34,7 +34,7 @@ public readonly record struct TokenColor(byte R, byte G, byte B, byte A = 255)
     /// </summary>
     /// <remarks>
     /// Several semantic tokens are defined as a percentage over their surface — a selected row is the
-    /// brand blue at 24%, hover is white at 6%. Contrast is a property of what the eye receives, so it
+    /// brand purple at 24%, hover is white at 6%. Contrast is a property of what the eye receives, so it
     /// has to be measured against the composited result, not against the translucent value.
     /// </remarks>
     public TokenColor Over(TokenColor background)
@@ -75,11 +75,13 @@ public readonly record struct TokenColor(byte R, byte G, byte B, byte A = 255)
 public static class DesignTokens
 {
     // ---- primitives (ADR-0011 layer 1): private, so nothing can reference one directly -------------
-    private static readonly TokenColor Blue70 = TokenColor.Parse("#1B4FD8");
-    private static readonly TokenColor Blue60 = TokenColor.Parse("#2563EB");
-    private static readonly TokenColor Blue50 = TokenColor.Parse("#3B82F6");
-    private static readonly TokenColor Blue40 = TokenColor.Parse("#60A5FA");
-    private static readonly TokenColor Blue20 = TokenColor.Parse("#BFDBFE");
+    private static readonly TokenColor Purple = TokenColor.Parse("#8E4CFF");
+    private static readonly TokenColor PurpleGlow = TokenColor.Parse("#B76DFF");
+    private static readonly TokenColor PurpleDeep = TokenColor.Parse("#6A1B9A");
+    private static readonly TokenColor PurpleLight = TokenColor.Parse("#E9D5FF");
+    private static readonly TokenColor NobaNavy = TokenColor.Parse("#0A1E3D");
+    private static readonly TokenColor DarkGray = TokenColor.Parse("#1A1A1F");
+    private static readonly TokenColor LightGray = TokenColor.Parse("#F2F2F7");
     private static readonly TokenColor Neutral98 = TokenColor.Parse("#F8FAFC");
     private static readonly TokenColor Neutral94 = TokenColor.Parse("#EEF2F7");
     private static readonly TokenColor Neutral86 = TokenColor.Parse("#D8DEE8");
@@ -111,20 +113,6 @@ public static class DesignTokens
     private static readonly TokenColor Amber60 = TokenColor.Parse("#D97706");
     private static readonly TokenColor Amber70 = TokenColor.Parse("#B45309");
     private static readonly TokenColor Amber40 = TokenColor.Parse("#FBBF24");
-    // Warm neutrals for the light theme. The cool blue-greys above are correct on a dark surface, where
-    // they read as depth; on a light one they read as a screenshot of an unfinished tool. These carry a
-    // little red and yellow so a full-window expanse of them looks like paper rather than like glass.
-    private static readonly TokenColor Warm99 = TokenColor.Parse("#FCFBF9");
-    private static readonly TokenColor Warm97 = TokenColor.Parse("#F6F4F0");
-    private static readonly TokenColor Warm93 = TokenColor.Parse("#EBE8E1");
-    private static readonly TokenColor Warm86 = TokenColor.Parse("#DAD5CB");
-
-    // A muted navy rather than the saturated blue. At 66% of the window's chrome the brighter value was
-    // doing the job of an alert, not of an accent.
-    private static readonly TokenColor Navy70 = TokenColor.Parse("#1E3A6E");
-    private static readonly TokenColor Navy60 = TokenColor.Parse("#2B4C8C");
-    private static readonly TokenColor Navy20 = TokenColor.Parse("#D7E0F1");
-
     private static readonly TokenColor White = TokenColor.Parse("#FFFFFF");
     private static readonly TokenColor Black = TokenColor.Parse("#000000");
 
@@ -134,52 +122,52 @@ public static class DesignTokens
 
     private static readonly Dictionary<string, TokenColor> DarkColors = new(StringComparer.Ordinal)
     {
-        ["surface.base"] = Neutral08,
-        ["surface.raised"] = Neutral12,
-        ["surface.sunken"] = TokenColor.Parse("#070C16"),
-        ["surface.overlay"] = Neutral18,
-        ["surface.selected"] = Blue70.WithAlpha(0.24),
+        ["surface.base"] = NobaNavy,
+        ["surface.raised"] = DarkGray,
+        ["surface.sunken"] = TokenColor.Parse("#07162E"),
+        ["surface.overlay"] = TokenColor.Parse("#24242B"),
+        ["surface.selected"] = Purple.WithAlpha(0.24),
         ["surface.hover"] = White.WithAlpha(0.06),
         ["border.subtle"] = White.WithAlpha(0.08),
         // 34%, not the 16% the mock used: at 16% an input's own boundary sat at 1.59:1 against the
         // window, which is invisible to a large number of people and fails SC 1.4.11 outright.
         ["border.strong"] = White.WithAlpha(0.34),
-        ["border.focus"] = Blue40,
+        ["border.focus"] = PurpleGlow,
         ["text.primary"] = Neutral98,
         ["text.secondary"] = Neutral64,
         ["text.disabled"] = Neutral44,
         ["text.onAccent"] = White,
-        ["accent.default"] = Blue60,
-        ["accent.hover"] = Blue50,
-        ["accent.subtle"] = Blue70.WithAlpha(0.20),
+        ["accent.default"] = Purple,
+        ["accent.hover"] = PurpleDeep,
+        ["accent.subtle"] = Purple.WithAlpha(0.20),
         ["state.blocked"] = Red40,
         ["state.allowed"] = Green40,
         ["state.warning"] = Amber40,
-        ["state.encrypted"] = Blue40,
+        ["state.encrypted"] = PurpleGlow,
     };
 
     private static readonly Dictionary<string, TokenColor> LightColors = new(StringComparer.Ordinal)
     {
-        ["surface.base"] = Warm97,
-        ["surface.raised"] = Warm99,
-        ["surface.sunken"] = Warm93,
+        ["surface.base"] = LightGray,
+        ["surface.raised"] = White,
+        ["surface.sunken"] = TokenColor.Parse("#E8E8F0"),
         ["surface.overlay"] = White,
-        ["surface.selected"] = Navy20,
+        ["surface.selected"] = PurpleLight,
         ["surface.hover"] = Black.WithAlpha(0.04),
-        ["border.subtle"] = Warm86,
+        ["border.subtle"] = TokenColor.Parse("#D8D8E0"),
         ["border.strong"] = Neutral54,
-        ["border.focus"] = Navy60,
+        ["border.focus"] = PurpleDeep,
         ["text.primary"] = Neutral18,
         ["text.secondary"] = Neutral50,
         ["text.disabled"] = Neutral64,
         ["text.onAccent"] = White,
-        ["accent.default"] = Navy60,
-        ["accent.hover"] = Navy70,
-        ["accent.subtle"] = Navy20,
+        ["accent.default"] = PurpleDeep,
+        ["accent.hover"] = Purple,
+        ["accent.subtle"] = PurpleLight,
         ["state.blocked"] = Red60,
         ["state.allowed"] = Green70,
         ["state.warning"] = Amber70,
-        ["state.encrypted"] = Navy70,
+        ["state.encrypted"] = PurpleDeep,
     };
 
     /// <summary>The 4px spacing scale. These values exist and no others do.</summary>

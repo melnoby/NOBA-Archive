@@ -32,7 +32,7 @@ public sealed class HostDialogTests
     {
         var provider = new DialogPasswordProvider(new FakePasswordDialog(null), () => English);
 
-        Assert.Null(await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), default));
+        Assert.Null(await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>HDL-002: an empty box is not a password.</summary>
@@ -45,7 +45,7 @@ public sealed class HostDialogTests
     {
         var provider = new DialogPasswordProvider(new FakePasswordDialog([]), () => English);
 
-        Assert.Null(await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), default));
+        Assert.Null(await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>HDL-003: what was typed becomes the password, and the buffer is zeroed behind it.</summary>
@@ -60,7 +60,7 @@ public sealed class HostDialogTests
         var dialog = new FakePasswordDialog(typed);
         var provider = new DialogPasswordProvider(dialog, () => Arabic);
 
-        using var password = await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), default);
+        using var password = await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(password);
         Assert.Equal(
@@ -77,10 +77,10 @@ public sealed class HostDialogTests
         var dialog = new FakePasswordDialog(null);
         var provider = new DialogPasswordProvider(dialog, () => English);
 
-        await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), default);
+        await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, false), Xunit.TestContext.Current.CancellationToken);
         Assert.Null(dialog.LastPrompt!.RetryWarning);
 
-        await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, true), default);
+        await provider.GetPasswordAsync(new PasswordRequest("a.7z", null, true), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(English.Text.PasswordRetry, dialog.LastPrompt!.RetryWarning);
     }
 
@@ -98,7 +98,7 @@ public sealed class HostDialogTests
         var dialog = new FakePasswordDialog(null);
         var provider = new DialogPasswordProvider(dialog, () => Arabic);
 
-        await provider.GetPasswordAsync(new PasswordRequest(@"مستندات\..\..\evil.7z", "مجلد/secret.txt", false), default);
+        await provider.GetPasswordAsync(new PasswordRequest(@"مستندات\..\..\evil.7z", "مجلد/secret.txt", false), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(BidiText.IsolateAsLtr(@"مستندات\..\..\evil.7z"), dialog.LastPrompt!.ArchiveLine);
         Assert.Equal(BidiText.IsolateAsLtr("مجلد/secret.txt"), dialog.LastPrompt.EntryLine);
@@ -119,7 +119,7 @@ public sealed class HostDialogTests
     {
         var prompt = new DialogConflictPrompt(new FakeConflictDialog(null), () => English);
 
-        var decision = await prompt.ResolveAsync(Conflict(), default);
+        var decision = await prompt.ResolveAsync(Conflict(), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(ConflictAction.Cancel, decision.Action);
         Assert.False(decision.ApplyToAll);
@@ -132,7 +132,7 @@ public sealed class HostDialogTests
         var chosen = new ConflictDecision(ConflictAction.Rename, true);
         var prompt = new DialogConflictPrompt(new FakeConflictDialog(chosen), () => Arabic);
 
-        Assert.Equal(chosen, await prompt.ResolveAsync(Conflict(), default));
+        Assert.Equal(chosen, await prompt.ResolveAsync(Conflict(), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -150,7 +150,7 @@ public sealed class HostDialogTests
         foreach (var ui in new[] { Arabic, English })
         {
             var context = ui;
-            await new DialogConflictPrompt(conflictDialog, () => context).ResolveAsync(Conflict(), default);
+            await new DialogConflictPrompt(conflictDialog, () => context).ResolveAsync(Conflict(), Xunit.TestContext.Current.CancellationToken);
 
             var shown = conflictDialog.LastPrompt!;
             Assert.Equal(ui.Text.ConflictTitle, shown.Title);

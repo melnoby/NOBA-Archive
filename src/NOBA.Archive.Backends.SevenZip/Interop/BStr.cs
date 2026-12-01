@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace NOBA.Archive.Backends.SevenZip.Interop;
@@ -57,6 +58,19 @@ public static unsafe class BStr
         return builder.ToString();
     }
 
+    /// <summary>Copies a native BSTR into managed storage, then releases the native allocation.</summary>
+    public static string? ReadAndFree(nint bstr)
+    {
+        try
+        {
+            return Read(bstr);
+        }
+        finally
+        {
+            Free(bstr);
+        }
+    }
+
     /// <summary>
     /// Allocates a BSTR the handler will free.
     /// </summary>
@@ -71,32 +85,62 @@ public static unsafe class BStr
     /// </remarks>
     public static nint Allocate(string value)
     {
+        ArgumentNullException.ThrowIfNull(value);
+        return Allocate(value.AsSpan());
+    }
+
+    /// <summary>Allocates a BSTR directly from characters without creating a managed string copy.</summary>
+    public static nint Allocate(ReadOnlySpan<char> value)
+    {
         if (OperatingSystem.IsWindows())
         {
-            return Marshal.StringToBSTR(value);
+            fixed (char* chars = value)
+            {
+                var result = SysAllocStringLen(chars, (uint)value.Length);
+                if (result == 0)
+                {
+                    Marshal.ThrowExceptionForHR(unchecked((int)0x8007000E));
+                }
+
+                return result;
+            }
         }
 
-        var chars = value.Length;
-        var byteSize = (uint)((chars + 1) * CharSize);
-        var block = (byte*)NativeMemory.Alloc(byteSize + sizeof(uint));
+        // 7-Zip's Linux BSTR uses 4-byte wchar slots. Encode into a temporary buffer,
+        // copy to the allocator-owned block, then wipe the intermediate plaintext bytes.
+        var encoded = new byte[Encoding.UTF32.GetByteCount(value)];
+        Encoding.UTF32.GetBytes(value, encoded);
+        var byteSize = checked((uint)(encoded.Length + CharSize));
+        var block = (byte*)NativeMemory.Alloc(checked(byteSize + sizeof(uint)));
+        if (block is null)
+        {
+            CryptographicOperations.ZeroMemory(encoded);
+            Marshal.ThrowExceptionForHR(unchecked((int)0x8007000E));
+        }
+
         *(uint*)block = byteSize;
 
         var data = block + sizeof(uint);
-        if (CharSize == 2)
+        try
         {
-            var utf16 = Encoding.Unicode.GetBytes(value);
-            utf16.CopyTo(new Span<byte>(data, utf16.Length));
-            *(ushort*)(data + utf16.Length) = 0;
+            encoded.CopyTo(new Span<byte>(data, encoded.Length));
+            NativeMemory.Clear(data + encoded.Length, (nuint)CharSize);
         }
-        else
+        catch
         {
-            var utf32 = Encoding.UTF32.GetBytes(value);
-            utf32.CopyTo(new Span<byte>(data, utf32.Length));
-            *(uint*)(data + utf32.Length) = 0;
+            NativeMemory.Free(block);
+            throw;
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(encoded);
         }
 
         return (nint)data;
     }
+
+    [DllImport("oleaut32.dll", ExactSpelling = true)]
+    private static extern nint SysAllocStringLen(char* value, uint length);
 
     /// <summary>
     /// Frees a BSTR this process allocated and 7-Zip will not.

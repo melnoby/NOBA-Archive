@@ -84,9 +84,12 @@ IFACEMETHODIMP NobaExplorerCommand::GetState(IShellItemArray* items, BOOL okToBe
         return E_POINTER;
     }
 
-    // The cold path, and the reason B1 is viable at all. Starting a runtime here would block the
-    // menu; E_PENDING hands the work to the thread the shell provides for exactly this.
+    // The cold path never waits for the runtime. The queued worker owns initialization; E_PENDING
+    // asks Explorer to retry the query when the submenu can be resolved.
     if (!ClrHost::IsWarm() && !okToBeSlow) {
+        // Begin CLR and engine warm-up off the menu path. E_PENDING lets Explorer re-query while
+        // the detached worker prepares the bridge; a slow re-query remains a safe fallback.
+        ClrHost::StartWarmup();
         *state = ECS_HIDDEN;
         return E_PENDING;
     }

@@ -22,7 +22,7 @@ public sealed class ExtractionOrphanSweepTests
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [source]);
+        await buildEngine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
@@ -31,10 +31,10 @@ public sealed class ExtractionOrphanSweepTests
         // Far past any PID this machine will hand out in the test's lifetime - same convention
         // ArchivePublisherTests already uses for "definitely not a real process".
         var orphan = Path.Combine(destination, ".noba-2147483645-" + Guid.NewGuid().ToString("N") + ".tmp");
-        await File.WriteAllTextAsync(orphan, "abandoned mid-write");
+        await File.WriteAllTextAsync(orphan, "abandoned mid-write", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(File.Exists(orphan), "a temp file left by a dead process should have been swept");
         Assert.True(File.Exists(Path.Combine(destination, "notes.txt")));
@@ -49,17 +49,17 @@ public sealed class ExtractionOrphanSweepTests
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [source]);
+        await buildEngine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
         Directory.CreateDirectory(destination);
 
         var owned = Path.Combine(destination, $".noba-{Environment.ProcessId}-{Guid.NewGuid():N}.tmp");
-        await File.WriteAllTextAsync(owned, "still in flight");
+        await File.WriteAllTextAsync(owned, "still in flight", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(File.Exists(owned), "a live process's own temp file must not be swept");
     }
@@ -73,17 +73,17 @@ public sealed class ExtractionOrphanSweepTests
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [source]);
+        await buildEngine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
         Directory.CreateDirectory(destination);
 
         var unrelated = Path.Combine(destination, "keep-me.txt");
-        await File.WriteAllTextAsync(unrelated, "keep me");
+        await File.WriteAllTextAsync(unrelated, "keep me", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(File.Exists(unrelated));
     }

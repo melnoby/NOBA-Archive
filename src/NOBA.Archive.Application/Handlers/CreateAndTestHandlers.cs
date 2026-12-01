@@ -338,16 +338,49 @@ public sealed record ListOutcome(
     IReadOnlyList<ArchiveEntry> Entries,
     EntryNameEncodingInfo? NameEncoding = null);
 
+public sealed record BrowseDirectoryRequest
+{
+    public required string ArchivePath { get; init; }
+    public ArchiveFormat? ForceFormat { get; init; }
+    public int? LegacyNameCodePage { get; init; }
+    public string DirectoryPath { get; init; } = string.Empty;
+}
+
+public sealed record BrowseDirectoryItem(
+    string Name,
+    string Path,
+    bool IsFolder,
+    ArchiveEntry? Entry,
+    ByteSize TotalSize,
+    long FileCount,
+    bool ContainsRejected);
+
+public sealed record BrowseSelectionPath(string Path, bool IsFolder);
+
+public sealed record BrowseDirectoryOutcome(
+    ArchiveFormat Format,
+    ArchiveStatistics Statistics,
+    IReadOnlyList<BrowseDirectoryItem> Items,
+    EntryNameEncodingInfo? NameEncoding = null);
+
 /// <summary>
 /// Lists an archive without extracting anything — which is also what makes searching by name cheap
 /// (rule 21).
 /// </summary>
-public sealed class ListArchiveHandler
+public sealed class ListArchiveHandler : IAsyncDisposable
 {
     private readonly IArchiveProviderRegistry _registry;
     private readonly IFormatDetector _detector;
     private readonly IFileSystem _fileSystem;
     private readonly IPasswordProvider _passwords;
+    private readonly SemaphoreSlim _browseGate = new(1, 1);
+    private IArchiveSession? _browseSession;
+    private Stream? _browseStream;
+    private string? _browseArchivePath;
+    private int? _browseLegacyNameCodePage;
+    private ArchiveFormat? _browseFormat;
+    private long? _browseFileLength;
+    private DateTimeOffset? _browseLastWrite;
 
     public ListArchiveHandler(
         IArchiveProviderRegistry registry,
@@ -395,6 +428,266 @@ public sealed class ListArchiveHandler
         }
 
         return new ListOutcome(format, session.Statistics, entries, session.NameEncoding);
+    }
+
+    /// <summary>Reads one directory while retaining only its immediate children.</summary>
+    public async Task<BrowseDirectoryOutcome> BrowseDirectoryAsync(
+        BrowseDirectoryRequest request,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+        var directoryPath = NormalizeDirectoryPath(request.DirectoryPath);
+        var session = await EnsureBrowseSessionAsync(request, cancellationToken).ConfigureAwait(false);
+
+        var children = new Dictionary<string, BrowseAggregate>(StringComparer.Ordinal);
+        await foreach (var entry in session.ListEntriesAsync(cancellationToken).ConfigureAwait(false))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (entry.IsRejected)
+            {
+                if (directoryPath.Length == 0)
+                {
+                    var rejectedKey = "\0rejected:" + entry.RawPath;
+                    children.TryAdd(rejectedKey, BrowseAggregate.ForRejected(entry));
+                }
+
+                continue;
+            }
+
+            var entryPath = entry.Path!.Value.Value;
+            var prefix = directoryPath.Length == 0 ? string.Empty : directoryPath + "/";
+            if (!entryPath.StartsWith(prefix, StringComparison.Ordinal) || entryPath.Length <= prefix.Length)
+            {
+                continue;
+            }
+
+            var remainder = entryPath[prefix.Length..];
+            var separator = remainder.IndexOf('/');
+            var name = separator < 0 ? remainder : remainder[..separator];
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            var childPath = directoryPath.Length == 0 ? name : directoryPath + "/" + name;
+            if (!children.TryGetValue(childPath, out var aggregate))
+            {
+                aggregate = new BrowseAggregate(name, childPath);
+                children.Add(childPath, aggregate);
+            }
+
+            if (separator < 0)
+            {
+                aggregate.Entry ??= entry;
+                aggregate.IsFolder |= entry.IsDirectory;
+            }
+            else
+            {
+                aggregate.IsFolder = true;
+            }
+
+            if (!entry.IsDirectory)
+            {
+                aggregate.Size += entry.UncompressedSize.Bytes;
+                aggregate.FileCount++;
+            }
+        }
+
+        var items = children.Values
+            .Select(static aggregate => aggregate.ToItem())
+            .OrderByDescending(static item => item.IsFolder)
+            .ThenBy(static item => item.Name, StringComparer.Ordinal)
+            .ToArray();
+        return new BrowseDirectoryOutcome(session.Format, session.Statistics, items, session.NameEncoding);
+        }
+        finally
+        {
+            _browseGate.Release();
+        }
+    }
+
+    /// <summary>Resolves selected files and folders to exact validated archive entry paths.</summary>
+    public async Task<IReadOnlyList<string>> ResolveSelectedPathsAsync(
+        BrowseDirectoryRequest request,
+        IReadOnlyList<BrowseSelectionPath> selectedPaths,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentNullException.ThrowIfNull(selectedPaths);
+        await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+        var selections = selectedPaths.Where(static selection => !string.IsNullOrWhiteSpace(selection.Path))
+            .Select(static selection => new BrowseSelectionPath(NormalizeDirectoryPath(selection.Path), selection.IsFolder))
+            .DistinctBy(static selection => (selection.Path, selection.IsFolder))
+            .ToArray();
+        if (selections.Length == 0)
+        {
+            return [];
+        }
+
+        var session = await EnsureBrowseSessionAsync(request, cancellationToken).ConfigureAwait(false);
+
+        var paths = new HashSet<string>(StringComparer.Ordinal);
+        await foreach (var entry in session.ListEntriesAsync(cancellationToken).ConfigureAwait(false))
+        {
+            if (entry.IsDirectory || entry.Path is not { } safePath)
+            {
+                continue;
+            }
+
+            var value = safePath.Value;
+            if (selections.Any(selected => string.Equals(value, selected.Path, StringComparison.Ordinal)
+                || selected.IsFolder && value.StartsWith(selected.Path + "/", StringComparison.Ordinal)))
+            {
+                paths.Add(value);
+            }
+        }
+
+        return paths.Order(StringComparer.Ordinal).ToArray();
+        }
+        finally
+        {
+            _browseGate.Release();
+        }
+    }
+
+    public async ValueTask CloseBrowseSessionAsync(CancellationToken cancellationToken = default)
+    {
+        await _browseGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await CloseBrowseSessionCoreAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _browseGate.Release();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        await CloseBrowseSessionAsync().ConfigureAwait(false);
+        _browseGate.Dispose();
+    }
+
+    private async Task<IArchiveSession> EnsureBrowseSessionAsync(
+        BrowseDirectoryRequest request,
+        CancellationToken cancellationToken)
+    {
+        var fullPath = Path.GetFullPath(request.ArchivePath);
+        var fileInfo = _fileSystem.GetInfo(fullPath);
+        var pathComparer = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        if (_browseSession is not null
+            && _browseArchivePath is not null
+            && string.Equals(_browseArchivePath, fullPath, pathComparer)
+            && _browseLegacyNameCodePage == request.LegacyNameCodePage
+            && (request.ForceFormat is null || _browseFormat == request.ForceFormat)
+            && _browseFileLength == fileInfo?.Length
+            && _browseLastWrite == fileInfo?.LastWriteTime)
+        {
+            return _browseSession;
+        }
+
+        await CloseBrowseSessionCoreAsync().ConfigureAwait(false);
+        var format = await ArchiveOpener
+            .ResolveFormatAsync(fullPath, request.ForceFormat, _fileSystem, _detector, cancellationToken)
+            .ConfigureAwait(false);
+        var required = ArchiveCapabilities.Open | ArchiveCapabilities.ListEntries;
+        var provider = _registry.Resolve(format, required)
+            ?? throw new ArchiveOperationException(
+                CapabilityGate.Check(_registry.CapabilitiesFor(format), required, format)!);
+        var stream = _fileSystem.OpenRead(fullPath);
+        try
+        {
+            _browseSession = await provider
+                .OpenAsync(
+                    ArchiveSource.FromStream(stream, Path.GetFileName(fullPath)),
+                    new OpenOptions { ForceFormat = format, LegacyNameCodePage = request.LegacyNameCodePage },
+                    _passwords,
+                    cancellationToken)
+                .ConfigureAwait(false);
+            _browseStream = stream;
+            _browseArchivePath = fullPath;
+            _browseLegacyNameCodePage = request.LegacyNameCodePage;
+            _browseFormat = format;
+            _browseFileLength = fileInfo?.Length;
+            _browseLastWrite = fileInfo?.LastWriteTime;
+            return _browseSession;
+        }
+        catch
+        {
+            await stream.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+    }
+
+    private async ValueTask CloseBrowseSessionCoreAsync()
+    {
+        var session = _browseSession;
+        var stream = _browseStream;
+        _browseSession = null;
+        _browseStream = null;
+        _browseArchivePath = null;
+        _browseLegacyNameCodePage = null;
+        _browseFormat = null;
+        _browseFileLength = null;
+        _browseLastWrite = null;
+        try
+        {
+            if (session is not null)
+            {
+                await session.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        finally
+        {
+            if (stream is not null)
+            {
+                await stream.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+    }
+
+    private static string NormalizeDirectoryPath(string path)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        var normalized = path.Replace('\\', '/').Trim('/');
+        if (normalized.Length == 0)
+        {
+            return string.Empty;
+        }
+
+        if (!ArchivePath.TryCreate(normalized, out var archivePath, out _) || archivePath.IsEmpty)
+        {
+            throw new ArgumentException("The directory path is not a valid archive path.", nameof(path));
+        }
+
+        return archivePath.Value;
+    }
+
+    private sealed class BrowseAggregate(string name, string path)
+    {
+        public string Name { get; } = name;
+        public string Path { get; } = path;
+        public bool IsFolder { get; set; }
+        public ArchiveEntry? Entry { get; set; }
+        public long Size { get; set; }
+        public long FileCount { get; set; }
+        public bool ContainsRejected { get; set; }
+
+        public static BrowseAggregate ForRejected(ArchiveEntry entry) => new(entry.DisplayPath, entry.DisplayPath)
+        {
+            IsFolder = false,
+            Entry = entry,
+            ContainsRejected = true,
+        };
+
+        public BrowseDirectoryItem ToItem() => new(
+            Name, Path, IsFolder, Entry, ByteSize.FromBytes(Size), FileCount, ContainsRejected);
     }
 }
 

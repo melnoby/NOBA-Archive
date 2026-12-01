@@ -111,7 +111,8 @@ public sealed class ExtractWorkflowTests
             destination: "C:\\Users\\m\\Desktop\\out",
             policy: ConflictPolicy.Rename,
             isRightToLeft: true,
-            fontFamily: "Noto Sans Arabic");
+            fontFamily: "Noto Sans Arabic",
+            archiveFolder: "C:\\Users\\m\\Desktop");
 
         Assert.Equal(Arabic.ExtractTitle, prompt.Title);
         Assert.Equal(Arabic.ExtractScopeSelection, prompt.Scope);
@@ -123,6 +124,10 @@ public sealed class ExtractWorkflowTests
         Assert.NotNull(prompt.Destination);
         Assert.Contains("C:\\Users\\m\\Desktop\\out", prompt.Destination!);
         Assert.NotEqual("C:\\Users\\m\\Desktop\\out", prompt.Destination);
+        Assert.Equal("C:\\Users\\m\\Desktop\\out", prompt.DestinationValue);
+        Assert.Equal(Arabic.ExtractHere, prompt.UseArchiveFolderLabel);
+        Assert.Contains("C:\\Users\\m\\Desktop", prompt.ArchiveFolder);
+        Assert.Equal("C:\\Users\\m\\Desktop", prompt.ArchiveFolder);
 
         Assert.Equal(ExtractPlanner.Policies.Count, prompt.ConflictChoices.Count);
         Assert.Equal(ConflictPolicy.Rename, prompt.ConflictChoices[prompt.SelectedConflictIndex].Policy);

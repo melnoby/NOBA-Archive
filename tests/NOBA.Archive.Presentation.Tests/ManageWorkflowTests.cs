@@ -36,7 +36,7 @@ public sealed class ManageWorkflowTests
             Listing = new ListOutcome(ArchiveFormat.Rar, new ArchiveStatistics(), [FakeWorkspace.File("a.txt")]),
         };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.rar");
+        await vm.OpenAsync("a.rar", Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(vm.CanAddEntries);
 
@@ -54,7 +54,7 @@ public sealed class ManageWorkflowTests
 
         Assert.False(vm.CanAddEntries);
 
-        await vm.OpenAsync("a.zip");
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
         Assert.True(vm.CanAddEntries);
     }
 
@@ -64,7 +64,7 @@ public sealed class ManageWorkflowTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("a.txt")) };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.zip");
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(vm.CanRemoveSelected);
 
@@ -81,12 +81,12 @@ public sealed class ManageWorkflowTests
             Listing = Listing(FakeWorkspace.Rejected(@"..\..\evil.txt")),
         };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("hostile.zip");
+        await vm.OpenAsync("hostile.zip", Xunit.TestContext.Current.CancellationToken);
 
         vm.Select(vm.Rows.Select(static r => r.Node));
         Assert.False(vm.CanRemoveSelected);
 
-        var outcome = await vm.RemoveSelectedAsync();
+        var outcome = await vm.RemoveSelectedAsync(Xunit.TestContext.Current.CancellationToken);
         Assert.Null(outcome);
         Assert.Empty(workspace.ManagesStarted);
     }
@@ -102,13 +102,13 @@ public sealed class ManageWorkflowTests
                 FakeWorkspace.File("docs/b.txt")),
         };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.zip");
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
 
         var folder = vm.Rows[0].Node; // "docs", implied by the two files beneath it
         vm.Select([folder]);
         Assert.False(vm.CanRenameSelected);
 
-        vm.Enter(folder);
+        await vm.EnterAsync(folder);
         vm.Select(vm.Rows.Select(static r => r.Node)); // both files
         Assert.False(vm.CanRenameSelected);
 
@@ -128,7 +128,7 @@ public sealed class ManageWorkflowTests
                 FakeWorkspace.File("root.txt")),
         };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.zip");
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
 
         var docs = vm.Rows[0].Node;
         vm.Select([docs]);
@@ -137,7 +137,7 @@ public sealed class ManageWorkflowTests
         workspace.Listing = Listing(FakeWorkspace.File("root.txt"));
         workspace.ManageResult = new ManageOutcome { ArchivePath = "a.zip", EntriesKept = 1, EntriesRemoved = 2 };
 
-        var outcome = await vm.RemoveSelectedAsync();
+        var outcome = await vm.RemoveSelectedAsync(Xunit.TestContext.Current.CancellationToken);
 
         Assert.NotNull(outcome);
         Assert.Equal(2, outcome!.EntriesRemoved);
@@ -157,16 +157,16 @@ public sealed class ManageWorkflowTests
     {
         var workspace = new FakeWorkspace { Listing = Listing(FakeWorkspace.File("docs/a.txt")) };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.zip");
-        vm.Enter(vm.Rows[0].Node);
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
+        await vm.EnterAsync(vm.Rows[0].Node);
 
         var file = vm.Rows[0].Node;
         workspace.ManageResult = new ManageOutcome { ArchivePath = "a.zip", EntriesRenamed = 1, EntriesKept = 0 };
 
-        await vm.RenameAsync(file, "renamed.txt");
+        await vm.RenameAsync(file, "renamed.txt", Xunit.TestContext.Current.CancellationToken);
 
         var renames = workspace.LastManageEntriesToRename!;
-        Assert.Equal(1, renames.Count);
+        Assert.Single(renames);
         Assert.Equal("docs/a.txt", renames[0].From);
         Assert.Equal("docs/renamed.txt", renames[0].To);
     }
@@ -181,10 +181,10 @@ public sealed class ManageWorkflowTests
             FailNextOperation = true,
         };
         var vm = new BrowseViewModel(workspace);
-        await vm.OpenAsync("a.zip");
+        await vm.OpenAsync("a.zip", Xunit.TestContext.Current.CancellationToken);
         vm.Select([vm.Rows[0].Node]);
 
-        var outcome = await vm.RemoveSelectedAsync();
+        var outcome = await vm.RemoveSelectedAsync(Xunit.TestContext.Current.CancellationToken);
 
         Assert.Null(outcome);
         // Still the archive as it was before the attempted rewrite - nothing was reopened.

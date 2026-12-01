@@ -27,7 +27,7 @@ NobaOS (.NET)
 NOBA.Archive.Application     ← use cases, operation queue, policies
 NOBA.Archive.Core            ← domain model, contracts
 NOBA.Archive.Security        ← path policy, bomb guards
-NOBA.Archive.Formats         ← providers (+ native/x64/7z.dll alongside)
+NOBA.Archive.Formats         ← providers (+ architecture-matched native 7z library alongside)
 NOBA.Archive.Infrastructure  ← filesystem, extraction writer, temp workspace, settings store
 NOBA.Archive.Windows         ← Win32 primitives: GetFinalPathNameByHandle, Mark of the Web, DLL search
 ```

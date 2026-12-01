@@ -37,7 +37,8 @@ public sealed class ShellResolverTests
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        var app = new CliApplication(stdout, stderr);
+        using var appData = new TempDirectory("cli-shell-appdata");
+        var app = new CliApplication(stdout, stderr, appDataRoot: appData.Path);
 
         var code = await app.RunAsync(args, CancellationToken.None);
         return (code, stdout.ToString(), stderr.ToString());
@@ -60,7 +61,7 @@ public sealed class ShellResolverTests
         using var temp = new TempDirectory("shell-extract-here");
 
         var source = temp.Combine("payload.txt");
-        await File.WriteAllTextAsync(source, "noba");
+        await File.WriteAllTextAsync(source, "noba", TestContext.Current.CancellationToken);
 
         var archive = temp.Combine("bundle.zip");
         var (created, _, createError) = await RunAsync("create", archive, source, "--format", "zip");
@@ -96,8 +97,8 @@ public sealed class ShellResolverTests
 
         var first = temp.Combine("a.txt");
         var second = temp.Combine("b.txt");
-        await File.WriteAllTextAsync(first, "a");
-        await File.WriteAllTextAsync(second, "b");
+        await File.WriteAllTextAsync(first, "a", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(second, "b", TestContext.Current.CancellationToken);
 
         var (code, _, stderr) = await RunAsync(Verb, "noba.compress.gzip", first, second);
 
@@ -122,8 +123,8 @@ public sealed class ShellResolverTests
 
         var first = temp.Combine("a.txt");
         var second = temp.Combine("b.txt");
-        await File.WriteAllTextAsync(first, "a");
-        await File.WriteAllTextAsync(second, "b");
+        await File.WriteAllTextAsync(first, "a", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(second, "b", TestContext.Current.CancellationToken);
 
         var (code, _, stderr) = await RunAsync(Verb, "noba.compress.zip", first, second);
 
@@ -144,7 +145,7 @@ public sealed class ShellResolverTests
         using var temp = new TempDirectory("shell-not-an-archive");
 
         var plain = temp.Combine("notes.txt");
-        await File.WriteAllTextAsync(plain, "not an archive");
+        await File.WriteAllTextAsync(plain, "not an archive", TestContext.Current.CancellationToken);
 
         var (code, _, stderr) = await RunAsync(Verb, "noba.test", plain);
 
@@ -191,8 +192,8 @@ public sealed class ShellResolverTests
 
         var first = temp.Combine("a.txt");
         var second = temp.Combine("b.txt");
-        await File.WriteAllTextAsync(first, "a");
-        await File.WriteAllTextAsync(second, "b");
+        await File.WriteAllTextAsync(first, "a", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(second, "b", TestContext.Current.CancellationToken);
 
         // A %* that arrived as one argument instead of several.
         var (joined, _, _) = await RunAsync(Verb, "noba.compress.zip", $"{first} {second}");

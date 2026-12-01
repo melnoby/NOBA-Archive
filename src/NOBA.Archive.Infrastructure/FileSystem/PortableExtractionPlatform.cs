@@ -46,6 +46,19 @@ public sealed class PortableExtractionPlatform : IExtractionPlatform
         }
     }
 
+    public string? GetFinalPathForDirectoryOrNull(string directoryPath)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(directoryPath);
+        try
+        {
+            return Directory.Exists(directoryPath) ? Path.GetFullPath(directoryPath) : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
     public string? ReadZoneIdentifier(string filePath) => null;
 
     public void WriteZoneIdentifier(string filePath, string zoneContent)

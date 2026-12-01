@@ -76,13 +76,13 @@ public sealed class ExtractionMatrixTests
         var archive = await BuildArchive(engine, sandbox, "notes.txt");
         var destination = sandbox.Combine("out");
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesWritten);
         Assert.Equal("payload/notes.txt", Tree(destination));
         Assert.Equal(
             "content of notes.txt",
-            await File.ReadAllTextAsync(Path.Combine(destination, "payload", "notes.txt")));
+            await File.ReadAllTextAsync(Path.Combine(destination, "payload", "notes.txt"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>EXT-002: several files, and a tree, come out at full depth.</summary>
@@ -96,7 +96,7 @@ public sealed class ExtractionMatrixTests
             engine, sandbox, "a.txt", "b.txt", "one/deep.txt", "one/two/three/leaf.txt");
         var destination = sandbox.Combine("out");
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(4, outcome.EntriesWritten);
         Assert.Equal(
@@ -114,12 +114,12 @@ public sealed class ExtractionMatrixTests
         var archive = await BuildArchive(engine, sandbox, "تقرير.txt", "أرشيف/ملاحظات ٢٠٢٦.txt");
         var destination = sandbox.Combine("المخرجات");
 
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("payload/أرشيف/ملاحظات ٢٠٢٦.txt | payload/تقرير.txt", Tree(destination));
         Assert.Equal(
             "content of تقرير.txt",
-            await File.ReadAllTextAsync(Path.Combine(destination, "payload", "تقرير.txt")));
+            await File.ReadAllTextAsync(Path.Combine(destination, "payload", "تقرير.txt"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>EXT-004: names from the rest of Unicode survive the round trip too.</summary>
@@ -133,7 +133,7 @@ public sealed class ExtractionMatrixTests
             engine, sandbox, "日本語.txt", "Ελληνικά.txt", "café-decomposed.txt");
         var destination = sandbox.Combine("out");
 
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(
             "payload/café-decomposed.txt | payload/Ελληνικά.txt | payload/日本語.txt",
@@ -158,10 +158,10 @@ public sealed class ExtractionMatrixTests
         var destination = sandbox.Combine("out");
         await WriteFile(Path.Combine(destination, "unrelated.txt"), "was here first");
 
-        await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Fail }));
+        await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Fail }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("payload/new.txt | unrelated.txt", Tree(destination));
-        Assert.Equal("was here first", await File.ReadAllTextAsync(Path.Combine(destination, "unrelated.txt")));
+        Assert.Equal("was here first", await File.ReadAllTextAsync(Path.Combine(destination, "unrelated.txt"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>EXT-006: Skip keeps what is on disk, and says how many it left alone.</summary>
@@ -176,10 +176,9 @@ public sealed class ExtractionMatrixTests
         var existing = await WriteFile(
             Path.Combine(destination, "payload", "collides.txt"), "the original, which must survive");
 
-        var outcome = await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Skip }));
+        var outcome = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Skip }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        Assert.Equal("the original, which must survive", await File.ReadAllTextAsync(existing));
+        Assert.Equal("the original, which must survive", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(1, outcome.EntriesWritten);
         Assert.Equal(1, outcome.EntriesSkipped);
         Assert.Equal("payload/collides.txt | payload/fresh.txt", Tree(destination));
@@ -196,11 +195,10 @@ public sealed class ExtractionMatrixTests
         var destination = sandbox.Combine("out");
         var existing = await WriteFile(Path.Combine(destination, "payload", "collides.txt"), "the original");
 
-        var outcome = await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Rename }));
+        var outcome = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Rename }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesWritten);
-        Assert.Equal("the original", await File.ReadAllTextAsync(existing));
+        Assert.Equal("the original", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
 
         var files = Directory.GetFiles(Path.Combine(destination, "payload"));
         Assert.Equal(2, files.Length);
@@ -220,10 +218,9 @@ public sealed class ExtractionMatrixTests
         var destination = sandbox.Combine("out");
         var existing = await WriteFile(Path.Combine(destination, "payload", "collides.txt"), "the original");
 
-        await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Overwrite }));
+        await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Overwrite }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        Assert.Equal("content of collides.txt", await File.ReadAllTextAsync(existing));
+        Assert.Equal("content of collides.txt", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
         Assert.Single(Directory.GetFiles(Path.Combine(destination, "payload")));
     }
 
@@ -245,10 +242,9 @@ public sealed class ExtractionMatrixTests
         var destination = sandbox.Combine("out");
         var existing = await WriteFile(Path.Combine(destination, "payload", "collides.txt"), "the original");
 
-        await Assert.ThrowsAnyAsync<Exception>(async () => await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Fail })));
+        await Assert.ThrowsAnyAsync<Exception>(async () => await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Fail }), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
-        Assert.Equal("the original", await File.ReadAllTextAsync(existing));
+        Assert.Equal("the original", await File.ReadAllTextAsync(existing, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -267,11 +263,10 @@ public sealed class ExtractionMatrixTests
         var archive = await BuildArchive(engine, sandbox, "a.txt", "b.txt");
         var destination = sandbox.Combine("out");
 
-        await engine.ExtractAsync(archive, destination);
+        await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         var before = Tree(destination);
 
-        var second = await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Skip }));
+        var second = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { ConflictPolicy = ConflictPolicy.Skip }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(0, second.EntriesWritten);
         Assert.Equal(2, second.EntriesSkipped);
@@ -298,7 +293,7 @@ public sealed class ExtractionMatrixTests
             ("safe.txt", "inside"));
 
         var destination = sandbox.Combine("out");
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries, "the traversal entry was not reported");
         Assert.Equal("safe.txt", Tree(destination));
@@ -318,7 +313,7 @@ public sealed class ExtractionMatrixTests
         var destination = sandbox.Combine("out");
 
         await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(notAnArchive, destination));
+            async () => await engine.ExtractAsync(notAnArchive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(string.Empty, Tree(destination));
     }
@@ -340,9 +335,9 @@ public sealed class ExtractionMatrixTests
         var blocker = await WriteFile(sandbox.Combine("not-a-folder"), "I am a file");
 
         await Assert.ThrowsAnyAsync<Exception>(
-            async () => await engine.ExtractAsync(archive, Path.Combine(blocker, "out")));
+            async () => await engine.ExtractAsync(archive, Path.Combine(blocker, "out"), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
-        Assert.Equal("I am a file", await File.ReadAllTextAsync(blocker));
+        Assert.Equal("I am a file", await File.ReadAllTextAsync(blocker, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -406,7 +401,7 @@ public sealed class ExtractionMatrixTests
         var archive = await BuildArchive(engine, sandbox, names);
         var destination = sandbox.Combine("out");
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(count, outcome.EntriesWritten);
 
@@ -439,8 +434,7 @@ public sealed class ExtractionMatrixTests
             chosen.Add(path);
         }
 
-        var outcome = await engine.ExtractAsync(
-            archive, destination, b => b.With(o => o with { SelectedEntries = chosen }));
+        var outcome = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { SelectedEntries = chosen }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.EntriesWritten);
         Assert.Equal("payload/deep/also-wanted.txt | payload/wanted.txt", Tree(destination));

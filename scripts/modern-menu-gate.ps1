@@ -276,21 +276,29 @@ try {
         -Do "In Explorer, select ALL THREE files in $WorkPath, then NOBA Archive > Compress to ZIP" `
         -Expect 'exactly ONE archive appears, and it contains all three files. Not three archives. This is D4 and SHELL-057, and it is why the modern surface exists'
 
-    Check -Id 'G.4-artefact' -What 'exactly one archive was produced, containing three entries' -Test {
-        $archives = @(Get-ChildItem -Path $WorkPath -Filter '*.zip' -ErrorAction SilentlyContinue)
-        if ($archives.Count -eq 0) {
-            return @{ Ok = $false; Evidence = 'no archive in the sample directory - G.4 was not performed, or it failed' }
-        }
-        if ($archives.Count -gt 1) {
-            return @{ Ok = $false; Evidence = "$($archives.Count) archives; one invocation must produce ONE archive (D4)" }
-        }
-        try {
-            Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
-            $zip = [System.IO.Compression.ZipFile]::OpenRead($archives[0].FullName)
-            try { $count = @($zip.Entries).Count } finally { $zip.Dispose() }
-            return @{ Ok = ($count -eq 3); Evidence = "$($archives[0].Name) contains $count entries" }
-        } catch {
-            return @{ Ok = $false; Evidence = "could not read the archive: $($_.Exception.Message)" }
+    if ($Unattended) {
+        # Ask records G.4 as NOT RUN above. Do not turn the absence of a manual action into a
+        # failing product result; the artefact check is meaningful only after the attended step.
+        Add-Result -Id 'G.4-artefact' -Verdict 'NOT RUN' `
+            -What 'exactly one archive was produced, containing three entries' `
+            -Evidence 'unattended run - G.4 was not performed'
+    } else {
+        Check -Id 'G.4-artefact' -What 'exactly one archive was produced, containing three entries' -Test {
+            $archives = @(Get-ChildItem -Path $WorkPath -Filter '*.zip' -ErrorAction SilentlyContinue)
+            if ($archives.Count -eq 0) {
+                return @{ Ok = $false; Evidence = 'no archive in the sample directory - G.4 was not performed, or it failed' }
+            }
+            if ($archives.Count -gt 1) {
+                return @{ Ok = $false; Evidence = "$($archives.Count) archives; one invocation must produce ONE archive (D4)" }
+            }
+            try {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction Stop
+                $zip = [System.IO.Compression.ZipFile]::OpenRead($archives[0].FullName)
+                try { $count = @($zip.Entries).Count } finally { $zip.Dispose() }
+                return @{ Ok = ($count -eq 3); Evidence = "$($archives[0].Name) contains $count entries" }
+            } catch {
+                return @{ Ok = $false; Evidence = "could not read the archive: $($_.Exception.Message)" }
+            }
         }
     }
 

@@ -1,4 +1,6 @@
 using System.Runtime.InteropServices;
+using NOBA.Archive.Core.Abstractions;
+using NOBA.Archive.Core.Primitives;
 
 namespace NOBA.Archive.Backends.SevenZip.Interop;
 
@@ -16,16 +18,19 @@ public sealed unsafe class ExtractCallback : ComObjectBase
     private readonly Func<uint, Stream?> _streamFactory;
     private readonly Action<uint, int>? _onEntryFinished;
     private readonly char[]? _password;
+    private readonly MemoryUseCallback? _memoryUse;
     private readonly List<OutStreamWrapper> _issued = [];
 
     public ExtractCallback(
         Func<uint, Stream?> streamFactory,
         char[]? password = null,
-        Action<uint, int>? onEntryFinished = null)
+        Action<uint, int>? onEntryFinished = null,
+        IResourceGuard? resourceGuard = null)
     {
         _streamFactory = streamFactory;
         _password = password;
         _onEntryFinished = onEntryFinished;
+        _memoryUse = resourceGuard is null ? null : new MemoryUseCallback(resourceGuard);
     }
 
     public ulong TotalReported { get; private set; }
@@ -36,6 +41,8 @@ public sealed unsafe class ExtractCallback : ComObjectBase
     public int GetStreamCalls { get; private set; }
 
     public int PasswordRequests { get; private set; }
+
+    public GuardVerdict? MemoryBudgetTrip => _memoryUse?.Trip;
 
     /// <summary>
     /// The entry 7-Zip is currently working on.
@@ -55,6 +62,11 @@ public sealed unsafe class ExtractCallback : ComObjectBase
 
     protected override nint QueryOtherInterface(in Guid iid)
     {
+        if (iid == Iid.IArchiveRequestMemoryUseCallback)
+        {
+            return _memoryUse?.Pointer ?? 0;
+        }
+
         if (iid != Iid.ICryptoGetTextPassword || _password is null)
         {
             return 0;
@@ -85,6 +97,7 @@ public sealed unsafe class ExtractCallback : ComObjectBase
 
         _issued.Clear();
         _passwordProvider?.Dispose();
+        _memoryUse?.Dispose();
     }
 
     private PasswordProvider? _passwordProvider;

@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Globalization;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -9,9 +10,12 @@ using NOBA.Archive.Presentation.Bidi;
 using NOBA.Archive.Presentation.Design;
 using NOBA.Archive.Presentation.Interaction;
 using NOBA.Archive.Presentation.ViewModels;
+using NOBA.Archive.Core.Errors;
+using NOBA.Archive.Application.Handlers;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.Storage;
 using Windows.Storage.Pickers;
+using Windows.System;
 
 namespace NOBA.Archive.App.Views;
 
@@ -74,6 +78,7 @@ public sealed partial class BrowsePage : UserControl
 
     private ShellViewModel? _shell;
     private int _listRenderQueued;
+    private bool _preservingSearchDraft;
 
     public BrowsePage() => InitializeComponent();
 
@@ -114,6 +119,18 @@ public sealed partial class BrowsePage : UserControl
     {
         switch (e.PropertyName)
         {
+            case nameof(BrowseViewModel.Search):
+                if (!_preservingSearchDraft)
+                {
+                    OnUiThread(() =>
+                    {
+                        if (Model is not null && SearchBox.Text != Model.Search)
+                        {
+                            SearchBox.Text = Model.Search;
+                        }
+                    });
+                }
+                break;
             case nameof(BrowseViewModel.HasArchive):
             case nameof(BrowseViewModel.ShowEncodingWarning):
             case nameof(BrowseViewModel.ArchiveDisplayName):
@@ -130,6 +147,9 @@ public sealed partial class BrowsePage : UserControl
             case nameof(BrowseViewModel.CanRenameSelected):
             case nameof(BrowseViewModel.IsBusy):
                 OnUiThread(RenderCommands);
+                break;
+            case nameof(BrowseViewModel.SearchError):
+                OnUiThread(RenderStatusNotice);
                 break;
 
             // The verdict panel, and nothing else. Deliberately not routed through QueueListRender:
@@ -149,9 +169,8 @@ public sealed partial class BrowsePage : UserControl
     /// The list's real content signal.
     /// </summary>
     /// <remarks>
-    /// <c>Refresh()</c> rebuilds <c>Rows</c> and raises no property change for it, so a page that
-    /// listened only to <see cref="INotifyPropertyChanged"/> would redraw folder navigation by accident
-    /// or not at all — <c>Enter</c> and <c>GoUp</c> raise nothing whatsoever.
+    /// <c>Rows</c> is the primary content signal; <see cref="BrowseViewModel.IsBusy"/> and
+    /// <see cref="BrowseViewModel.CanGoUp"/> describe loading and navigation state but not the row data.
     /// </remarks>
     private void OnRowsChanged(object? sender, NotifyCollectionChangedEventArgs e) => QueueListRender();
 
@@ -187,9 +206,14 @@ public sealed partial class BrowsePage : UserControl
         var text = shell.Text;
 
         OpenButton.Content = text.OpenArchive;
+        OpenWithEncodingButton.Content = text.OpenWithEncoding;
+        OpenArabic1256Item.Text = text.EncodingArabic1256;
+        OpenWestern1252Item.Text = text.EncodingWestern1252;
+        OpenDos437Item.Text = text.EncodingDos437;
         ExtractAllButton.Content = text.ExtractAll;
         ExtractSelectedButton.Content = text.ExtractSelected;
         TestButton.Content = text.TestArchive;
+        CompareButton.Content = text.CompareArchives;
         EmptyOpenButton.Content = text.OpenArchive;
 
         // Same words the Create screen uses for the same verbs - see LocalizedStrings' own remark on
@@ -212,7 +236,92 @@ public sealed partial class BrowsePage : UserControl
         Render();
     }
 
-    private async void OnOpen(object sender, RoutedEventArgs e)
+    private async void OnOpen(object sender, RoutedEventArgs e) => await OpenFromPickerAsync(null);
+
+    private async void OnCompare(object sender, RoutedEventArgs e)
+    {
+        if (Model?.ArchivePath is not { } leftPath || _shell is not { } shell)
+        {
+            return;
+        }
+
+        var picker = new FileOpenPicker();
+        foreach (var extension in Model.OpenableExtensions)
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+
+        if (picker.FileTypeFilter.Count == 0)
+        {
+            picker.FileTypeFilter.Add("*");
+        }
+
+        WinRT.Interop.InitializeWithWindow.Initialize(
+            picker,
+            ((App)Microsoft.UI.Xaml.Application.Current).MainWindowHandle);
+        var file = await picker.PickSingleFileAsync();
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var result = await Model.CompareAsync(leftPath, file.Path);
+            var rows = result.Items.Select(item =>
+                $"{ChangeLabel(item.Change, shell.Text)}  {item.Path}\n  {SizeLabel(item.LeftSize)}  {DateLabel(item.LeftModified)} → {SizeLabel(item.RightSize)}  {DateLabel(item.RightModified)}");
+            var body = $"{shell.Text.CompareSummary}: +{result.AddedCount}  −{result.RemovedCount}  ~{result.ModifiedCount}  ={result.UnchangedCount}\n"
+                + $"{shell.Text.CompareMethod}\n\n"
+                + string.Join(Environment.NewLine, rows);
+            var dialog = new ContentDialog
+            {
+                Title = shell.Text.CompareArchives,
+                Content = new ScrollViewer { Content = new TextBlock { Text = body, TextWrapping = TextWrapping.Wrap }, MaxHeight = 560 },
+                CloseButtonText = shell.Text.PreviewClose,
+                XamlRoot = XamlRoot,
+                FlowDirection = shell.IsRightToLeft
+                    ? Microsoft.UI.Xaml.FlowDirection.RightToLeft
+                    : Microsoft.UI.Xaml.FlowDirection.LeftToRight,
+            };
+            await dialog.ShowAsync();
+        }
+        catch (Exception ex) when (ex is ArchiveOperationException or IOException or UnauthorizedAccessException)
+        {
+            System.Diagnostics.Debug.WriteLine($"Could not compare archives: {ex.GetType().Name}");
+            var dialog = new ContentDialog
+            {
+                Title = shell.Text.CompareFailedTitle,
+                Content = shell.Text.CompareFailedBody,
+                CloseButtonText = shell.Text.PreviewClose,
+                XamlRoot = XamlRoot,
+                FlowDirection = shell.IsRightToLeft
+                    ? Microsoft.UI.Xaml.FlowDirection.RightToLeft
+                    : Microsoft.UI.Xaml.FlowDirection.LeftToRight,
+            };
+            await dialog.ShowAsync();
+        }
+    }
+
+    private static string ChangeLabel(ArchiveEntryChange change, LocalizedStrings text) => change switch
+    {
+        ArchiveEntryChange.Added => text.CompareAdded,
+        ArchiveEntryChange.Removed => text.CompareRemoved,
+        ArchiveEntryChange.Modified => text.CompareModified,
+        _ => text.CompareUnchanged,
+    };
+
+    private static string SizeLabel(long? value) => value?.ToString("N0", CultureInfo.InvariantCulture) ?? "—";
+
+    private static string DateLabel(DateTimeOffset? value) =>
+        value?.ToLocalTime().ToString("g", CultureInfo.CurrentCulture) ?? "—";
+
+    private async void OnOpenArabic1256(object sender, RoutedEventArgs e) => await OpenFromPickerAsync(1256);
+
+    private async void OnOpenWestern1252(object sender, RoutedEventArgs e) => await OpenFromPickerAsync(1252);
+
+    private async void OnOpenDos437(object sender, RoutedEventArgs e) => await OpenFromPickerAsync(437);
+
+    private async Task OpenFromPickerAsync(int? legacyNameCodePage)
     {
         var picker = new FileOpenPicker();
 
@@ -225,19 +334,16 @@ public sealed partial class BrowsePage : UserControl
 
         if (picker.FileTypeFilter.Count == 0)
         {
-            // A picker with no filter throws. Nothing openable is a real state - no native library and
-            // no managed reader - and it must not take the window down with it.
             picker.FileTypeFilter.Add("*");
         }
 
-        // Unpackaged apps must give the picker an owning window; without this it throws at runtime.
         var window = ((App)Microsoft.UI.Xaml.Application.Current).MainWindowHandle;
         WinRT.Interop.InitializeWithWindow.Initialize(picker, window);
 
         var file = await picker.PickSingleFileAsync();
         if (file is not null && Model is not null)
         {
-            await Model.OpenAsync(file.Path);
+            await Model.OpenAsync(file.Path, legacyNameCodePage: legacyNameCodePage);
         }
     }
 
@@ -267,21 +373,29 @@ public sealed partial class BrowsePage : UserControl
             return;
         }
 
+        var app = (App)Microsoft.UI.Xaml.Application.Current;
+        var archivePath = Model.ArchivePath;
+        var archiveFolder = archivePath is null ? null : Path.GetDirectoryName(archivePath);
+        var savedDestination = app.LastExtractDestination;
+        var destination = savedDestination is { Length: > 0 } && Directory.Exists(savedDestination)
+            ? savedDestination
+            : null;
+
         var prompt = ExtractPlanner.Build(
             _shell.Text,
             Model.ArchiveDisplayName ?? string.Empty,
             selectionOnly,
-            destination: null,
+            destination,
             policy: ExtractPlanner.Default,
             isRightToLeft: _shell.IsRightToLeft,
-            fontFamily: _shell.UiFontFamily);
+            fontFamily: _shell.UiFontFamily,
+            archiveFolder);
 
-        var choice = await ((App)Microsoft.UI.Xaml.Application.Current)
-            .ExtractDialog
-            .ShowAsync(prompt, CancellationToken.None);
+        var choice = await app.ExtractDialog.ShowAsync(prompt, CancellationToken.None);
 
         if (choice is not null)
         {
+            app.RememberExtractDestination(choice.Destination);
             await Model.ExtractAsync(choice.Destination, selectionOnly, choice.ConflictPolicy);
         }
     }
@@ -421,29 +535,69 @@ public sealed partial class BrowsePage : UserControl
 
     private void OnSearchChanged(object sender, TextChangedEventArgs e)
     {
-        if (Model is not null)
+        if (Model is not null && Model.Search.Length > 0 && Model.Search != SearchBox.Text)
         {
-            Model.Search = SearchBox.Text;
+            _preservingSearchDraft = true;
+            try
+            {
+                Model.Search = string.Empty;
+            }
+            finally
+            {
+                _preservingSearchDraft = false;
+            }
         }
 
         ClearSearchButton.Visibility = SearchBox.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-        SearchShortcut.Visibility = SearchBox.Text.Length > 0 ? Visibility.Collapsed : Visibility.Visible;
+        SearchShortcut.Text = SearchBox.Text.Length > 0 ? "Enter" : "Ctrl+F";
+        SearchShortcut.Visibility = Visibility.Visible;
     }
 
     private void OnClearSearch(object sender, RoutedEventArgs e) => SearchBox.Text = string.Empty;
 
+    private void OnDismissSearchError(InfoBar sender, InfoBarClosedEventArgs args)
+    {
+        if (Model is not null)
+        {
+            Model.DismissSearchError();
+        }
+    }
+
+    private async void OnSearchKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != VirtualKey.Enter || Model is null)
+        {
+            return;
+        }
+
+        e.Handled = true;
+        await Model.SearchAsync(SearchBox.Text);
+    }
+
+    private void OnSearchShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        SearchBox.Focus(FocusState.Programmatic);
+        args.Handled = true;
+    }
+
     /// <summary>One level up, which is the movement a person actually makes.</summary>
-    private void OnGoUp(object sender, RoutedEventArgs e) => Model?.GoUp();
+    private async void OnGoUp(object sender, RoutedEventArgs e)
+    {
+        if (Model is not null)
+        {
+            await Model.GoUpAsync();
+        }
+    }
 
     /// <summary>
     /// Walks back to the crumb that was clicked.
     /// </summary>
     /// <remarks>
     /// Expressed as repeated <c>GoUp</c> rather than a jump, because the view model owns navigation and
-    /// a second way to move around the tree is a second idea of where you are. The archive is not
-    /// reopened and nothing is re-listed: this only moves the current folder.
+    /// a second way to move around the tree is a second idea of where you are. The selected directory
+    /// is streamed again by the application layer, which retains only its direct children.
     /// </remarks>
-    private void OnCrumbClick(object sender, RoutedEventArgs e)
+    private async void OnCrumbClick(object sender, RoutedEventArgs e)
     {
         if (Model is null || sender is not FrameworkElement { Tag: int depth })
         {
@@ -452,7 +606,7 @@ public sealed partial class BrowsePage : UserControl
 
         for (var guard = 0; Model.Breadcrumbs.Count > depth + 1 && Model.CanGoUp && guard < 128; guard++)
         {
-            Model.GoUp();
+            await Model.GoUpAsync();
         }
     }
 
@@ -465,7 +619,7 @@ public sealed partial class BrowsePage : UserControl
     /// The guard is for a breadcrumb list that somehow never shortens; a spin here would freeze the
     /// window, and this screen has frozen once already.
     /// </remarks>
-    private void OnGoHome(object sender, RoutedEventArgs e)
+    private async void OnGoHome(object sender, RoutedEventArgs e)
     {
         if (Model is null)
         {
@@ -474,7 +628,7 @@ public sealed partial class BrowsePage : UserControl
 
         for (var guard = 0; Model.CanGoUp && guard < 128; guard++)
         {
-            Model.GoUp();
+            await Model.GoUpAsync();
         }
     }
 
@@ -486,18 +640,67 @@ public sealed partial class BrowsePage : UserControl
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e) =>
         Model?.Select(FileList.SelectedItems.Select(NodeOf).Where(static n => n is not null).Select(static n => n!));
 
-    private void OnRowActivated(object sender, DoubleTappedRoutedEventArgs e)
+    private async void OnRowActivated(object sender, DoubleTappedRoutedEventArgs e)
     {
         if (FileList.SelectedItem is FrameworkElement { Tag: var tag } && ReferenceEquals(tag, ParentSentinel))
         {
-            Model?.GoUp();
+            if (Model is not null)
+            {
+                await Model.GoUpAsync();
+            }
+
             return;
         }
 
         if (NodeOf(FileList.SelectedItem) is { } node)
         {
-            Model?.Enter(node);
+            if (node.IsFolder)
+            {
+                if (Model is not null)
+                {
+                    await Model.EnterAsync(node);
+                }
+            }
+            else if (Model?.CanPreviewSelection == true)
+            {
+                _ = OpenPreviewAsync();
+            }
         }
+    }
+
+    private async Task OpenPreviewAsync()
+    {
+        try
+        {
+            var path = await Model!.PreviewSelectedAsync();
+            if (path is not null)
+                Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            else
+                await ShowPreviewFailureAsync();
+        }
+        catch (Exception ex) when (ex is ArchiveOperationException or IOException
+            or UnauthorizedAccessException or System.ComponentModel.Win32Exception)
+        {
+            // The extracted preview remains under the app's private data root and is swept after seven days.
+            System.Diagnostics.Debug.WriteLine($"Could not open archive preview: {ex.GetType().Name}");
+            await ShowPreviewFailureAsync();
+        }
+    }
+
+    private async Task ShowPreviewFailureAsync()
+    {
+        if (_shell is not { } shell) return;
+        var dialog = new ContentDialog
+        {
+            Title = shell.Text.PreviewOpenFailedTitle,
+            Content = shell.Text.PreviewOpenFailedBody,
+            CloseButtonText = shell.Text.PreviewClose,
+            XamlRoot = XamlRoot,
+            FlowDirection = shell.IsRightToLeft
+                ? Microsoft.UI.Xaml.FlowDirection.RightToLeft
+                : Microsoft.UI.Xaml.FlowDirection.LeftToRight,
+        };
+        await dialog.ShowAsync();
     }
 
     private void OnDragOver(object sender, DragEventArgs e) => e.AcceptedOperation = DataPackageOperation.Copy;
@@ -523,6 +726,7 @@ public sealed partial class BrowsePage : UserControl
     {
         RenderList();
         RenderCommands();
+        RenderStatusNotice();
 
         // The verdict is text in the UI language, so a language switch has to redraw it too. Leaving
         // it out would strand an Arabic panel above an English window until the next test.
@@ -573,6 +777,12 @@ public sealed partial class BrowsePage : UserControl
 
         RenderBreadcrumbs();
         UpButton.IsEnabled = Model.CanGoUp;
+    }
+
+    private void RenderStatusNotice()
+    {
+        StatusNotice.Title = Model?.SearchError ?? string.Empty;
+        StatusNotice.IsOpen = !string.IsNullOrWhiteSpace(Model?.SearchError);
     }
 
     /// <summary>
@@ -877,6 +1087,7 @@ public sealed partial class BrowsePage : UserControl
         if (columns.StateDetail is { } detail)
         {
             ToolTipService.SetToolTip(grid, detail);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(grid, detail);
         }
 
         return grid;

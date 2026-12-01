@@ -43,6 +43,7 @@
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
 
                 <TextBlock
@@ -58,6 +59,13 @@
                     Grid.Column="1"
                     Click="OnChooseDestination"
                     Style="{StaticResource NobaSecondaryButtonStyle}" />
+
+                <Button
+                    x:Name="ExtractHereButton"
+                    Grid.Column="2"
+                    Click="OnExtractHere"
+                    Style="{StaticResource NobaSecondaryButtonStyle}"
+                    Margin="0,0,0,0" />
             </Grid>
         </StackPanel>
 

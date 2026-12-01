@@ -153,12 +153,11 @@ public sealed class CreateOptionsViewModel : ObservableObject
                 : CreateOption.Missing(key, "unsupportedByFormat");
 
     /// <summary>
-    /// The profiles a user chooses between, in order.
+    /// The named profiles and the explicit custom-level state, in display order.
     /// </summary>
     /// <remarks>
-    /// <see cref="CompressionProfile.Custom"/> is absent on purpose: it is not something to pick, it is
-    /// what the model reports once a numeric level has been set by hand. Offering it would be a menu
-    /// item that means "whatever you last did".
+    /// Custom is a state label, not a preset. Selecting it keeps the current numeric level so a person
+    /// can see that a hand-picked value is active without losing that value.
     /// </remarks>
     public static IReadOnlyList<CompressionProfile> Profiles { get; } =
     [
@@ -166,6 +165,7 @@ public sealed class CreateOptionsViewModel : ObservableObject
         CompressionProfile.Balanced,
         CompressionProfile.MaximumCompression,
         CompressionProfile.SmallestSize,
+        CompressionProfile.Custom,
     ];
 
     /// <summary>
@@ -216,6 +216,7 @@ public sealed class CreateOptionsViewModel : ObservableObject
             CompressionProfile.Balanced => text.ProfileBalanced,
             CompressionProfile.MaximumCompression => text.ProfileMaximum,
             CompressionProfile.SmallestSize => text.ProfileSmallest,
+            CompressionProfile.Custom => text.ProfileCustom,
             _ => text.ProfileBalanced,
         };
     }

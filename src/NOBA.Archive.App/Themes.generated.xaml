@@ -11,13 +11,13 @@
 
     <ResourceDictionary.ThemeDictionaries>
         <ResourceDictionary x:Key="Dark">
-            <Color x:Key="NobaAccentDefaultColor">#FF2563EB</Color>
+            <Color x:Key="NobaAccentDefaultColor">#FF8E4CFF</Color>
             <SolidColorBrush x:Key="NobaAccentDefault" Color="{StaticResource NobaAccentDefaultColor}" />
-            <Color x:Key="NobaAccentHoverColor">#FF3B82F6</Color>
+            <Color x:Key="NobaAccentHoverColor">#FF6A1B9A</Color>
             <SolidColorBrush x:Key="NobaAccentHover" Color="{StaticResource NobaAccentHoverColor}" />
-            <Color x:Key="NobaAccentSubtleColor">#331B4FD8</Color>
+            <Color x:Key="NobaAccentSubtleColor">#338E4CFF</Color>
             <SolidColorBrush x:Key="NobaAccentSubtle" Color="{StaticResource NobaAccentSubtleColor}" />
-            <Color x:Key="NobaBorderFocusColor">#FF60A5FA</Color>
+            <Color x:Key="NobaBorderFocusColor">#FFB76DFF</Color>
             <SolidColorBrush x:Key="NobaBorderFocus" Color="{StaticResource NobaBorderFocusColor}" />
             <Color x:Key="NobaBorderStrongColor">#57FFFFFF</Color>
             <SolidColorBrush x:Key="NobaBorderStrong" Color="{StaticResource NobaBorderStrongColor}" />
@@ -27,21 +27,21 @@
             <SolidColorBrush x:Key="NobaStateAllowed" Color="{StaticResource NobaStateAllowedColor}" />
             <Color x:Key="NobaStateBlockedColor">#FFF87171</Color>
             <SolidColorBrush x:Key="NobaStateBlocked" Color="{StaticResource NobaStateBlockedColor}" />
-            <Color x:Key="NobaStateEncryptedColor">#FF60A5FA</Color>
+            <Color x:Key="NobaStateEncryptedColor">#FFB76DFF</Color>
             <SolidColorBrush x:Key="NobaStateEncrypted" Color="{StaticResource NobaStateEncryptedColor}" />
             <Color x:Key="NobaStateWarningColor">#FFFBBF24</Color>
             <SolidColorBrush x:Key="NobaStateWarning" Color="{StaticResource NobaStateWarningColor}" />
-            <Color x:Key="NobaSurfaceBaseColor">#FF0B1220</Color>
+            <Color x:Key="NobaSurfaceBaseColor">#FF0A1E3D</Color>
             <SolidColorBrush x:Key="NobaSurfaceBase" Color="{StaticResource NobaSurfaceBaseColor}" />
             <Color x:Key="NobaSurfaceHoverColor">#0FFFFFFF</Color>
             <SolidColorBrush x:Key="NobaSurfaceHover" Color="{StaticResource NobaSurfaceHoverColor}" />
-            <Color x:Key="NobaSurfaceOverlayColor">#FF1E293B</Color>
+            <Color x:Key="NobaSurfaceOverlayColor">#FF24242B</Color>
             <SolidColorBrush x:Key="NobaSurfaceOverlay" Color="{StaticResource NobaSurfaceOverlayColor}" />
-            <Color x:Key="NobaSurfaceRaisedColor">#FF141C2B</Color>
+            <Color x:Key="NobaSurfaceRaisedColor">#FF1A1A1F</Color>
             <SolidColorBrush x:Key="NobaSurfaceRaised" Color="{StaticResource NobaSurfaceRaisedColor}" />
-            <Color x:Key="NobaSurfaceSelectedColor">#3D1B4FD8</Color>
+            <Color x:Key="NobaSurfaceSelectedColor">#3D8E4CFF</Color>
             <SolidColorBrush x:Key="NobaSurfaceSelected" Color="{StaticResource NobaSurfaceSelectedColor}" />
-            <Color x:Key="NobaSurfaceSunkenColor">#FF070C16</Color>
+            <Color x:Key="NobaSurfaceSunkenColor">#FF07162E</Color>
             <SolidColorBrush x:Key="NobaSurfaceSunken" Color="{StaticResource NobaSurfaceSunkenColor}" />
             <Color x:Key="NobaTextDisabledColor">#FF64748B</Color>
             <SolidColorBrush x:Key="NobaTextDisabled" Color="{StaticResource NobaTextDisabledColor}" />
@@ -53,37 +53,37 @@
             <SolidColorBrush x:Key="NobaTextSecondary" Color="{StaticResource NobaTextSecondaryColor}" />
         </ResourceDictionary>
         <ResourceDictionary x:Key="Light">
-            <Color x:Key="NobaAccentDefaultColor">#FF2B4C8C</Color>
+            <Color x:Key="NobaAccentDefaultColor">#FF6A1B9A</Color>
             <SolidColorBrush x:Key="NobaAccentDefault" Color="{StaticResource NobaAccentDefaultColor}" />
-            <Color x:Key="NobaAccentHoverColor">#FF1E3A6E</Color>
+            <Color x:Key="NobaAccentHoverColor">#FF8E4CFF</Color>
             <SolidColorBrush x:Key="NobaAccentHover" Color="{StaticResource NobaAccentHoverColor}" />
-            <Color x:Key="NobaAccentSubtleColor">#FFD7E0F1</Color>
+            <Color x:Key="NobaAccentSubtleColor">#FFE9D5FF</Color>
             <SolidColorBrush x:Key="NobaAccentSubtle" Color="{StaticResource NobaAccentSubtleColor}" />
-            <Color x:Key="NobaBorderFocusColor">#FF2B4C8C</Color>
+            <Color x:Key="NobaBorderFocusColor">#FF6A1B9A</Color>
             <SolidColorBrush x:Key="NobaBorderFocus" Color="{StaticResource NobaBorderFocusColor}" />
             <Color x:Key="NobaBorderStrongColor">#FF7A8AA3</Color>
             <SolidColorBrush x:Key="NobaBorderStrong" Color="{StaticResource NobaBorderStrongColor}" />
-            <Color x:Key="NobaBorderSubtleColor">#FFDAD5CB</Color>
+            <Color x:Key="NobaBorderSubtleColor">#FFD8D8E0</Color>
             <SolidColorBrush x:Key="NobaBorderSubtle" Color="{StaticResource NobaBorderSubtleColor}" />
             <Color x:Key="NobaStateAllowedColor">#FF15803D</Color>
             <SolidColorBrush x:Key="NobaStateAllowed" Color="{StaticResource NobaStateAllowedColor}" />
             <Color x:Key="NobaStateBlockedColor">#FFDC2626</Color>
             <SolidColorBrush x:Key="NobaStateBlocked" Color="{StaticResource NobaStateBlockedColor}" />
-            <Color x:Key="NobaStateEncryptedColor">#FF1E3A6E</Color>
+            <Color x:Key="NobaStateEncryptedColor">#FF6A1B9A</Color>
             <SolidColorBrush x:Key="NobaStateEncrypted" Color="{StaticResource NobaStateEncryptedColor}" />
             <Color x:Key="NobaStateWarningColor">#FFB45309</Color>
             <SolidColorBrush x:Key="NobaStateWarning" Color="{StaticResource NobaStateWarningColor}" />
-            <Color x:Key="NobaSurfaceBaseColor">#FFF6F4F0</Color>
+            <Color x:Key="NobaSurfaceBaseColor">#FFF2F2F7</Color>
             <SolidColorBrush x:Key="NobaSurfaceBase" Color="{StaticResource NobaSurfaceBaseColor}" />
             <Color x:Key="NobaSurfaceHoverColor">#0A000000</Color>
             <SolidColorBrush x:Key="NobaSurfaceHover" Color="{StaticResource NobaSurfaceHoverColor}" />
             <Color x:Key="NobaSurfaceOverlayColor">#FFFFFFFF</Color>
             <SolidColorBrush x:Key="NobaSurfaceOverlay" Color="{StaticResource NobaSurfaceOverlayColor}" />
-            <Color x:Key="NobaSurfaceRaisedColor">#FFFCFBF9</Color>
+            <Color x:Key="NobaSurfaceRaisedColor">#FFFFFFFF</Color>
             <SolidColorBrush x:Key="NobaSurfaceRaised" Color="{StaticResource NobaSurfaceRaisedColor}" />
-            <Color x:Key="NobaSurfaceSelectedColor">#FFD7E0F1</Color>
+            <Color x:Key="NobaSurfaceSelectedColor">#FFE9D5FF</Color>
             <SolidColorBrush x:Key="NobaSurfaceSelected" Color="{StaticResource NobaSurfaceSelectedColor}" />
-            <Color x:Key="NobaSurfaceSunkenColor">#FFEBE8E1</Color>
+            <Color x:Key="NobaSurfaceSunkenColor">#FFE8E8F0</Color>
             <SolidColorBrush x:Key="NobaSurfaceSunken" Color="{StaticResource NobaSurfaceSunkenColor}" />
             <Color x:Key="NobaTextDisabledColor">#FF94A3B8</Color>
             <SolidColorBrush x:Key="NobaTextDisabled" Color="{StaticResource NobaTextDisabledColor}" />

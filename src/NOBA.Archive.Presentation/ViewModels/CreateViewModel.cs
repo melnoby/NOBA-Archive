@@ -409,6 +409,7 @@ public sealed class CreateViewModel : ObservableObject
 
         try
         {
+            await _workspace.CloseBrowseSessionAsync(cancellationToken).ConfigureAwait(false);
             var id = _workspace.StartCreate(target, [.. _inputs], Options.Build(), _overwrite);
             _operations?.Track(id, OperationType.Create, Path.GetFileName(target));
 

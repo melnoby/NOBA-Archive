@@ -70,7 +70,8 @@ public sealed class FormatCatalogTests
             (ArchiveFormat.Zip, ArchiveCapabilities.ReadOnlySet | ArchiveCapabilities.Create));
 
         Assert.DoesNotContain(".tar", string.Join(" ", new BrowseViewModel(withoutTar).OpenableExtensions));
-        Assert.Empty(new FormatCatalogViewModel(withoutTar).All.Where(static d => d.Format == ArchiveFormat.Tar));
+        Assert.DoesNotContain(
+            new FormatCatalogViewModel(withoutTar).All, static d => d.Format == ArchiveFormat.Tar);
     }
 
     /// <summary>

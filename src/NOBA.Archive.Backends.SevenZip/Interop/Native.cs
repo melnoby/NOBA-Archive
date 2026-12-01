@@ -146,6 +146,7 @@ public static class Iid
 
     public static readonly Guid IProgress = Make(0, 0x05);
     public static readonly Guid IArchiveOpenCallback = Make(6, 0x10);
+    public static readonly Guid IArchiveRequestMemoryUseCallback = Make(6, 0x09);
     public static readonly Guid IArchiveExtractCallback = Make(6, 0x20);
     public static readonly Guid IInArchive = Make(6, 0x60);
     public static readonly Guid ISetProperties = Make(6, 0x03);

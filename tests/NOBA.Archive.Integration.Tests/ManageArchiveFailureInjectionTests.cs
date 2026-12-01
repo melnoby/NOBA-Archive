@@ -50,10 +50,10 @@ public sealed class ManageArchiveFailureInjectionTests
 
         await using (var setup = new EngineFixture())
         {
-            await setup.CreateAsync(archive, [a]);
+            await setup.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
-        var before = await File.ReadAllBytesAsync(archive);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var accessDenied = new ArchiveOperationException(ArchiveError.Create(
             ArchiveErrorCode.AccessDenied,
@@ -66,10 +66,10 @@ public sealed class ManageArchiveFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive, add: [newFile]));
+            async () => await engine.ManageAsync(archive, add: [newFile], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.AccessDenied, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
         AssertNoStagingFileSurvived(sandbox);
     }
 
@@ -87,10 +87,10 @@ public sealed class ManageArchiveFailureInjectionTests
 
         await using (var setup = new EngineFixture())
         {
-            await setup.CreateAsync(archive, [a]);
+            await setup.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
-        var before = await File.ReadAllBytesAsync(archive);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var sharingViolation = new ArchiveOperationException(ArchiveError.Create(
             ArchiveErrorCode.AccessDenied,
@@ -103,10 +103,10 @@ public sealed class ManageArchiveFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive, add: [newFile]));
+            async () => await engine.ManageAsync(archive, add: [newFile], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.AccessDenied, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
         AssertNoStagingFileSurvived(sandbox);
     }
 
@@ -124,10 +124,10 @@ public sealed class ManageArchiveFailureInjectionTests
 
         await using (var setup = new EngineFixture())
         {
-            await setup.CreateAsync(archive, [a]);
+            await setup.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
-        var before = await File.ReadAllBytesAsync(archive);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         // Several new files, so the rebuild loop reports progress more than once - enough room for the
         // cancellation to land mid-loop rather than being indistinguishable from cancelling before the
@@ -155,7 +155,7 @@ public sealed class ManageArchiveFailureInjectionTests
             progress: progress,
             cancellationToken: cancellation.Token));
 
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
         AssertNoStagingFileSurvived(sandbox);
     }
 }

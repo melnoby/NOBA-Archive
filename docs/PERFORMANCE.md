@@ -15,10 +15,9 @@
   no `time -v` on this build image). Also times the native `7z` CLI (`/usr/bin/7z`, already on this
   build image) against the same ZIP format, for a real "competes with 7-Zip" answer on the one format
   both sides can open here.
-- Windows (native 7Z/RAR backend, solid-archive scaling — R17/R18): `.\scripts\benchmark.ps1`. This
-  script already existed before DROP 11 opened; it has not been re-run as part of this drop because
-  it needs a Windows machine with `noba-ar.exe` built and 7-Zip installed, which this session does not
-  have. **This is a real, open gap — see the Remaining column for DROP 11 in `PRODUCT_PLAN.md` §3.**
+- Windows (native 7Z backend, solid-archive scaling — R17/R18): `.\scripts\benchmark.ps1`. The
+  corrected Windows run below uses a Release CLI build and installed 7-Zip. RAR parsing is not
+  measured by this benchmark.
 
 ## 2026-10-18 — Linux, managed ZIP, this build container
 
@@ -61,15 +60,68 @@ per run; this is the one behind the table above).
   with `SearchArchiveHandler` reusing the same metadata-only `ListEntriesAsync` seam `ListArchiveHandler`
   does, filtering as it goes rather than adding a second full pass.
 
+## 2026-10-28 — Windows, native 7Z backend, solid and non-solid
+
+One run per measurement on a Windows host, using the Release `noba-ar.exe` built for this checkout
+and `C:\Program Files\7-Zip\7z.exe`. Each archive contains flat, deterministic 4096-byte binary
+files with distinct seeded payloads; this keeps the compression ratio below the extraction bomb
+guard. The harness drains redirected process pipes asynchronously to `Stream.Null`, so JSON output
+is neither decoded nor materialized, avoiding PowerShell capture overhead.
+
+| Shape | Entries | NOBA list | 7-Zip list | NOBA test | 7-Zip test | NOBA extract | 7-Zip extract | Extract ratio |
+|---|--:|--:|--:|--:|--:|--:|--:|--:|
+| non-solid | 200 | 0.302 s | 0.034 s | 0.247 s | 0.034 s | 0.591 s | 0.125 s | 4.7× |
+| solid | 200 | 0.327 s | 0.036 s | 0.254 s | 0.035 s | 0.585 s | 0.134 s | 4.4× |
+| non-solid | 800 | 0.288 s | 0.031 s | 0.248 s | 0.057 s | 1.280 s | 0.428 s | 3.0× |
+| solid | 800 | 0.283 s | 0.036 s | 0.238 s | 0.040 s | 1.203 s | 0.421 s | 2.9× |
+| non-solid | 3,200 | 0.311 s | 0.042 s | 0.244 s | 0.071 s | 4.407 s | 1.615 s | 2.7× |
+| solid | 3,200 | 0.297 s | 0.038 s | 0.258 s | 0.042 s | 4.706 s | 1.631 s | 2.9× |
+
+Full CSV: `artifacts/benchmark-20261028-221319.csv`; console transcript:
+`artifacts/benchmark-windows-20261028-r17-r18-corrected.txt`.
+
+### What this says
+
+- **R18's quadratic solid-extraction concern was not observed through 3,200 entries.** From 800 to
+  3,200 entries, count grew 4× and NOBA solid extraction grew 3.9× (1.203 s to 4.706 s). This is
+  evidence about this archive shape and size, not proof for all solid block layouts or larger counts.
+- **The performance comparison is now quantified.** NOBA listing took about 8–10× as long as 7-Zip;
+  extraction took 2.7–4.7× as long. NOBA also validates paths, rechecks destination handles, and uses
+  its guarded extraction writer, so the two extraction paths do different work. The current data
+  measures the gap; it does not establish parity with 7-Zip.
+- These are single runs without warm-up or repetitions. Treat the numbers as indicative. Earlier
+  exploratory numbers from the same date are excluded: repetitive text fixtures tripped the archive
+  bomb guard, and the original PowerShell pipeline captured every JSON line into memory.
+
 ### What is not measured here
 
-- **7Z, RAR, and anything through the native backend.** `7z.dll` is not present on this Linux build
-  machine (L33/L34), so `noba-ar` cannot open or create `.7z`/`.rar` here at all — there is nothing to
-  time. R17 ("competes with 7-Zip", originally scoped to 7z/solid) and R18 (solid-archive O(n²)
-  extraction) remain exactly as open as they were before this drop; `scripts/benchmark.ps1` is the
-  instrument for both and still needs a Windows run.
-- **UI responsiveness and startup-to-interactive.** Both are WinUI-only and this session cannot run
-  the desktop app at all — see L38.
-- **Anything above 20,000 entries.** `BudgetSeconds`-style guarding (as `benchmark.ps1` has) was not
-  added to `benchmark-linux.sh`; a much larger run should add one before trying six-figure entry
-  counts unattended.
+- **RAR and other 7-Zip formats through the native backend.** The Windows run measured 7Z only; RAR
+  sample coverage and timings remain open (L33/L34).
+- **UI responsiveness and startup-to-interactive.** A full window launch succeeded after the scoped
+  native-loader fix (`artifacts/v4-self-contained-launch-20261029.txt`), closing the earlier startup
+  crash report. Screen-by-screen responsiveness and accessibility have not been measured in a focused
+  acceptance session; see L38.
+- **Anything above 20,000 managed-ZIP entries on Linux or 3,200 native-7Z entries on Windows.** These
+  are the largest sizes measured by the respective runs.
+
+## 2026-11-05 — current V4 x64 payload follow-up
+
+The freshly published self-contained x64 payload was measured once on the same Windows host with
+`scripts/benchmark.ps1`, 4 KiB deterministic binary files, and the installed 7-Zip CLI. This run
+confirms the earlier scale shape against the current build; it does not replace repeated or broader
+hardware measurements.
+
+| Shape | Entries | NOBA list | NOBA test | NOBA extract | 7-Zip extract | Extract ratio |
+|---|---:|---:|---:|---:|---:|---:|
+| non-solid | 200 | 0.276 s | 0.245 s | 1.179 s | 0.193 s | 6.1× |
+| solid | 200 | 0.293 s | 0.263 s | 0.572 s | 0.167 s | 3.4× |
+| non-solid | 800 | 0.288 s | 0.234 s | 1.382 s | 0.506 s | 2.7× |
+| solid | 800 | 0.275 s | 0.238 s | 1.377 s | 0.631 s | 2.2× |
+| non-solid | 3,200 | 0.314 s | 0.351 s | 6.980 s | 2.723 s | 2.6× |
+| solid | 3,200 | 0.374 s | 0.413 s | 5.663 s | 2.458 s | 2.3× |
+
+Solid extraction grew 4.1× for a 4× entry-count increase from 800 to 3,200 entries, consistent with
+linear growth at this range. NOBA extraction was 2.2–6.1× slower than 7-Zip in these cases. The
+measurements are one run without warm-up and remain indicative, not a parity claim. RAR, repeated
+runs, and sizes above 3,200 native-7Z entries remain unmeasured. Transcript:
+`artifacts/benchmark-v4-20261105.txt`; CSV: `artifacts/benchmark-20261105-224728.csv`.

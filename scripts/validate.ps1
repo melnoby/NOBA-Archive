@@ -139,6 +139,7 @@ try {
     # Restore is its own phase because a restore failure and a compile failure are different diagnoses
     # and must not be reported as one number.
     Invoke-Phase 'restore' 'dotnet' @('restore', 'NOBA.Archive.sln', '--nologo') | Out-Null
+    Invoke-Phase 'Windows app restore' 'dotnet' @('restore', 'NOBA.Archive.App.sln', '--nologo') | Out-Null
 
     Invoke-Phase 'build' 'dotnet' @('build', 'NOBA.Archive.sln', '-c', $Configuration, '--no-restore', '--nologo') | Out-Null
 
@@ -153,12 +154,22 @@ try {
     $suites.Add('CLI CONTRACT TESTS',          'tests\NOBA.Archive.Cli.Tests')
     $suites.Add('PARITY',                      'tests\NOBA.Archive.Parity.Tests')
     $suites.Add('PRESENTATION (UI logic)',     'tests\NOBA.Archive.Presentation.Tests')
+    $suites.Add('SHELL BRIDGE (DROP 08)',       'tests\NOBA.Archive.ShellBridge.Tests')
 
     # Every suite runs even after one fails. Stopping early would hide whether a failure is isolated or
     # systemic, and that distinction is most of the diagnosis.
     foreach ($name in @($suites.Keys)) {
         Invoke-Phase $name 'dotnet' @('run', '--project', $suites[$name], '-c', $Configuration, '--no-build') | Out-Null
     }
+
+    # WinUI has a separate solution so the cross-platform test gate remains buildable on Linux.
+    # Keep its host adapter test in the Windows release transcript and aggregate its count normally.
+    Invoke-Phase 'Windows app + workspace test build' 'dotnet' @(
+        'build', 'NOBA.Archive.App.sln', '-c', $Configuration, '-p:Platform=x64', '--no-restore', '--nologo'
+    ) | Out-Null
+    Invoke-Phase 'ENGINE WORKSPACE (Windows app)' 'dotnet' @(
+        'run', '--project', 'tests\NOBA.Archive.App.Tests', '-c', $Configuration, '-p:Platform=x64', '--no-build'
+    ) | Out-Null
 }
 finally {
     Pop-Location

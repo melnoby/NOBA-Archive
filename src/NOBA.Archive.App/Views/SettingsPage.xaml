@@ -1,0 +1,56 @@
+<UserControl
+    x:Class="NOBA.Archive.App.Views.SettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel Padding="24" Spacing="18" MaxWidth="720" HorizontalAlignment="Stretch">
+            <TextBlock
+                x:Name="PageTitle"
+                FontSize="28"
+                FontWeight="SemiBold"
+                Foreground="{ThemeResource NobaTextPrimary}" />
+
+            <TextBlock
+                x:Name="PageDescription"
+                TextWrapping="Wrap"
+                Foreground="{ThemeResource NobaTextSecondary}" />
+
+            <TextBlock
+                x:Name="NativeLibraryNotice"
+                Visibility="Collapsed"
+                TextWrapping="Wrap"
+                Foreground="{ThemeResource NobaStateBlocked}" />
+
+            <ComboBox
+                x:Name="LanguageBox"
+                MinWidth="260"
+                HorizontalAlignment="Left"
+                SelectionChanged="OnLanguageChanged" />
+
+            <ComboBox
+                x:Name="ThemeBox"
+                MinWidth="260"
+                HorizontalAlignment="Left"
+                SelectionChanged="OnThemeChanged" />
+
+            <ComboBox
+                x:Name="FormatBox"
+                MinWidth="260"
+                HorizontalAlignment="Left"
+                SelectionChanged="OnFormatChanged" />
+
+            <ComboBox
+                x:Name="ProfileBox"
+                MinWidth="260"
+                HorizontalAlignment="Left"
+                SelectionChanged="OnProfileChanged" />
+
+            <TextBlock
+                x:Name="SaveError"
+                Visibility="Collapsed"
+                TextWrapping="Wrap"
+                Foreground="{ThemeResource NobaStateBlocked}" />
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

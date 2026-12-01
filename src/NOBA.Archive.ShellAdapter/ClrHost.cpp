@@ -2,8 +2,12 @@
 
 #include <windows.h>
 
+#include <exception>
 #include <mutex>
+#include <process.h>
 #include <string>
+
+#include "ClassFactory.h"
 
 #include "Json.h"
 
@@ -51,7 +55,8 @@ using load_assembly_and_get_function_pointer_fn = int(__cdecl*)(
 const char_t* const kUnmanagedCallersOnly = reinterpret_cast<const char_t*>(-1);
 
 std::once_flag g_once;
-bool g_ready = false;
+volatile LONG g_ready = 0;
+LONG g_warmupState = 0;
 NobaShellQueryFn g_query = nullptr;
 NobaShellFreeFn g_free = nullptr;
 NobaShellWarmFn g_warmUp = nullptr;
@@ -87,6 +92,19 @@ std::wstring ModuleDirectory() {
     return (slash == std::wstring::npos) ? std::wstring() : full.substr(0, slash);
 }
 
+
+unsigned int __stdcall WarmupThread(void* moduleHandle) {
+    bool warmed = false;
+    try {
+        warmed = ClrHost::Warm();
+    } catch (const std::exception&) {
+        ::OutputDebugStringW(L"NOBA ShellAdapter: background warm-up failed with a native exception.\n");
+    }
+
+    ::InterlockedExchange(&g_warmupState, warmed ? 2 : 3);
+    ::InterlockedDecrement(&g_locks);
+    ::FreeLibraryAndExitThread(static_cast<HMODULE>(moduleHandle), 0);
+}
 }  // namespace
 
 bool ClrHost::Initialise() {
@@ -95,7 +113,11 @@ bool ClrHost::Initialise() {
         return false;
     }
 
-    HMODULE hostfxr = ::LoadLibraryExW(L"hostfxr.dll", nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+    // Resolve hostfxr from the same self-contained payload as the bridge. Never fall back to a
+    // machine-wide .NET installation: the Explorer extension must work on a clean Windows image.
+    const std::wstring hostfxrPath = directory + L"\\hostfxr.dll";
+    HMODULE hostfxr = ::LoadLibraryExW(
+        hostfxrPath.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
     if (hostfxr == nullptr) {
         return false;
     }
@@ -112,7 +134,8 @@ bool ClrHost::Initialise() {
     const std::wstring assembly = directory + L"\\NOBA.Archive.ShellBridge.dll";
 
     hostfxr_handle context = nullptr;
-    if (initialise(config.c_str(), nullptr, &context) != 0 || context == nullptr) {
+    const hostfxr_initialize_parameters parameters{sizeof(hostfxr_initialize_parameters), nullptr, directory.c_str()};
+    if (initialise(config.c_str(), &parameters, &context) != 0 || context == nullptr) {
         if (context != nullptr) {
             close(context);
         }
@@ -150,12 +173,43 @@ bool ClrHost::Initialise() {
 }
 
 bool ClrHost::IsWarm() {
-    return g_ready;
+    return ::InterlockedCompareExchange(&g_ready, 0, 0) != 0;
 }
 
 bool ClrHost::Warm() {
-    std::call_once(g_once, []() { g_ready = Initialise(); });
-    return g_ready;
+    std::call_once(g_once, []() {
+        ::InterlockedExchange(&g_ready, Initialise() ? 1L : 0L);
+    });
+    return IsWarm();
+}
+
+bool ClrHost::StartWarmup() {
+    if (IsWarm()) {
+        return true;
+    }
+
+    if (::InterlockedCompareExchange(&g_warmupState, 1, 0) != 0) {
+        return true;
+    }
+
+    HMODULE module = nullptr;
+    const auto address = reinterpret_cast<LPCWSTR>(&WarmupThread);
+    if (!::GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, address, &module)) {
+        ::InterlockedExchange(&g_warmupState, 0);
+        return false;
+    }
+
+    ::InterlockedIncrement(&g_locks);
+    const uintptr_t thread = ::_beginthreadex(nullptr, 0, WarmupThread, module, 0, nullptr);
+    if (thread == 0) {
+        ::InterlockedDecrement(&g_locks);
+        ::FreeLibrary(module);
+        ::InterlockedExchange(&g_warmupState, 0);
+        return false;
+    }
+
+    ::CloseHandle(reinterpret_cast<HANDLE>(thread));
+    return true;
 }
 
 bool ClrHost::Query(const std::string& requestJson, std::string& response) {

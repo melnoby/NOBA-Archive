@@ -1,4 +1,5 @@
 using System.Globalization;
+using NOBA.Archive.Core.Primitives;
 using NOBA.Archive.Presentation.Bidi;
 using Xunit;
 
@@ -164,4 +165,23 @@ public sealed class LocalizationTests
 
         Assert.True(suspicious.Count == 0, $"not Arabic: {string.Join(", ", suspicious)}");
     }
-}
+
+    /// <summary>Every archive-path rejection has a useful translation in both supported languages.</summary>
+    [Fact]
+    public void Archive_path_rejection_reasons_are_localized()
+    {
+        var arabic = LocalizedStrings.For(UiLanguage.Arabic);
+        var english = LocalizedStrings.For(UiLanguage.English);
+
+        foreach (var reason in Enum.GetValues<PathRejectionReason>())
+        {
+            var arabicText = arabic.RejectionReason(reason);
+            var englishText = english.RejectionReason(reason);
+
+            Assert.False(string.IsNullOrWhiteSpace(arabicText));
+            Assert.False(string.IsNullOrWhiteSpace(englishText));
+            Assert.NotEqual($"security.path.{reason}", arabicText);
+            Assert.NotEqual($"security.path.{reason}", englishText);
+            Assert.NotEqual(arabicText, englishText);
+        }
+    }}

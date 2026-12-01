@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <shlwapi.h>
 
+#include "CommandLine.h"
 #include "ClrHost.h"
 #include "Json.h"
 
@@ -18,38 +19,6 @@ namespace {
 // that no SHELL is involved and that the adapter never composes a command from parts it understood.
 // It does neither. It quotes opaque strings by a documented rule, and noba-ar.exe parses them back
 // by the matching one. cmd.exe is never in the picture, so a path containing & or | is a path.
-std::wstring QuoteArgument(const std::wstring& argument) {
-    if (!argument.empty() &&
-        argument.find_first_of(L" \t\n\v\"") == std::wstring::npos) {
-        return argument;
-    }
-
-    std::wstring quoted;
-    quoted.push_back(L'"');
-    for (auto it = argument.begin();; ++it) {
-        size_t backslashes = 0;
-        while (it != argument.end() && *it == L'\\') {
-            ++it;
-            ++backslashes;
-        }
-
-        if (it == argument.end()) {
-            // Backslashes immediately before the closing quote must be doubled, or they escape it.
-            quoted.append(backslashes * 2, L'\\');
-            break;
-        }
-
-        if (*it == L'"') {
-            quoted.append(backslashes * 2 + 1, L'\\');
-        } else {
-            quoted.append(backslashes, L'\\');
-        }
-        quoted.push_back(*it);
-    }
-    quoted.push_back(L'"');
-    return quoted;
-}
-
 // The executable, resolved beside this DLL. The bridge names a file, never a path: deciding where
 // the product is installed is not the adapter's business, and an absolute path from the managed side
 // would have to survive the sparse package's external location.

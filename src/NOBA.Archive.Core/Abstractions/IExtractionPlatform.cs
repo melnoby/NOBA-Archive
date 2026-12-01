@@ -34,6 +34,9 @@ public interface IExtractionPlatform
     /// </summary>
     string? GetFinalPathOrNull(SafeFileHandle handle);
 
+    /// <summary>Canonical path for an existing directory, or null when the platform cannot resolve it.</summary>
+    string? GetFinalPathForDirectoryOrNull(string directoryPath) => null;
+
     bool SupportsMarkOfTheWeb { get; }
 
     /// <summary>The archive's zone marker, or null when it carries none.</summary>

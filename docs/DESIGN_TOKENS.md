@@ -13,7 +13,7 @@ drift.
 
 Three layers, and components only ever touch the third.
 
-1. **Primitives** — raw values with no meaning (`blue.60`, `neutral.10`, `8px`). Never referenced
+1. **Primitives** — raw values with no meaning (`purple`, `neutral.10`, `8px`). Never referenced
    directly by a component.
 2. **Semantic tokens** — meaning, resolved per theme (`surface.raised`, `text.secondary`). This is the
    component vocabulary.
@@ -27,15 +27,18 @@ are all the same mechanism.
 
 ## 2. Colour primitives
 
-Brand blue, taken from the mock's identity.
+Brand colors come from the user's final locked NOBA Archive identity pack. Purple is the product accent;
+light and dark themes change surfaces while retaining that identity.
 
 | Token | Value | Notes |
 | --- | --- | --- |
-| `blue.70` | `#1B4FD8` | brand core |
-| `blue.60` | `#2563EB` | accent default, interactive |
-| `blue.50` | `#3B82F6` | hover |
-| `blue.40` | `#60A5FA` | accent on dark surfaces |
-| `blue.20` | `#BFDBFE` | subtle fill |
+| `archive.purple` | `#8E4CFF` | primary brand accent |
+| `purple.glow` | `#B76DFF` | dark-theme focus and encrypted marker |
+| `purple.deep` | `#6A1B9A` | accessible dark fill and light-theme accent |
+| `purple.light` | `#E9D5FF` | selected and subtle light-theme fill |
+| `noba.navy` | `#0A1E3D` | dark-theme base surface |
+| `gray.dark` | `#1A1A1F` | dark-theme raised surface |
+| `gray.light` | `#F2F2F7` | light-theme base surface |
 | `neutral.98` | `#F8FAFC` | lightest |
 | `neutral.94` | `#EEF2F7` | |
 | `neutral.86` | `#D8DEE8` | |
@@ -52,7 +55,8 @@ Brand blue, taken from the mock's identity.
 | `amber.60` | `#D97706` | warning |
 | `amber.40` | `#FBBF24` | warning on dark |
 
-Accent is the only primitive a user may change. `blue.60` is the default.
+The approved brand values are fixed for this edition. The semantic accent uses the primary or deep
+purple by theme to preserve readable white text and focus boundaries.
 
 ---
 
@@ -60,26 +64,26 @@ Accent is the only primitive a user may change. `blue.60` is the default.
 
 | Token | Dark | Light | Used for |
 | --- | --- | --- | --- |
-| `surface.base` | `neutral.08` | `neutral.98` | window background |
-| `surface.raised` | `neutral.12` | `#FFFFFF` | panels, dialogs, cards |
-| `surface.sunken` | `#070C16` | `neutral.94` | list background, wells |
-| `surface.overlay` | `neutral.18` | `#FFFFFF` | flyouts, menus, tooltips |
-| `surface.selected` | `blue.70` @ 24% | `blue.20` | selected list row |
+| `surface.base` | `noba.navy` | `gray.light` | window background |
+| `surface.raised` | `gray.dark` | `#FFFFFF` | panels, dialogs, cards |
+| `surface.sunken` | `#07162E` | `#E8E8F0` | list background, wells |
+| `surface.overlay` | `#24242B` | `#FFFFFF` | flyouts, menus, tooltips |
+| `surface.selected` | `archive.purple` @ 24% | `purple.light` | selected list row |
 | `surface.hover` | `#FFFFFF` @ 6% | `#000000` @ 4% | hover |
 | `border.subtle` | `#FFFFFF` @ 8% | `neutral.86` | dividers, column rules |
-| `border.strong` | `#FFFFFF` @ 16% | `neutral.64` | inputs, focusable boundaries |
-| `border.focus` | `blue.40` | `blue.60` | focus ring — never removed |
+| `border.strong` | `#FFFFFF` @ 34% | `#7A8AA3` | inputs, focusable boundaries |
+| `border.focus` | `purple.glow` | `purple.deep` | focus ring — never removed |
 | `text.primary` | `neutral.98` | `neutral.18` | body, file names |
 | `text.secondary` | `neutral.64` | `neutral.44` | metadata, column headers |
 | `text.disabled` | `neutral.44` | `neutral.64` | |
 | `text.onAccent` | `#FFFFFF` | `#FFFFFF` | text on accent fills |
-| `accent.default` | `blue.60` | `blue.60` | primary action, brand |
-| `accent.hover` | `blue.50` | `blue.70` | |
-| `accent.subtle` | `blue.70` @ 20% | `blue.20` | progress track fill, chips |
+| `accent.default` | `archive.purple` | `purple.deep` | primary action, brand |
+| `accent.hover` | `purple.deep` | `archive.purple` | |
+| `accent.subtle` | `archive.purple` @ 20% | `purple.light` | progress track fill, chips |
 | `state.blocked` | `red.40` | `red.60` | refused entry — **with icon and text** |
 | `state.allowed` | `green.40` | `green.60` | permitted entry |
 | `state.warning` | `amber.40` | `amber.60` | degraded, unverifiable |
-| `state.encrypted` | `blue.40` | `blue.70` | encrypted entry marker |
+| `state.encrypted` | `purple.glow` | `purple.deep` | encrypted entry marker |
 
 ### Rules
 

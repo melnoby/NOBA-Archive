@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using System.Buffers.Binary;
 using NOBA.Archive.Core.Actions;
 using Xunit;
 
@@ -43,6 +44,20 @@ public sealed class ShellPayloadContractTests
         Assert.Contains(DefaultPayload, register);
     }
 
+    [Fact]
+    public void The_external_location_contains_the_executable_named_by_the_sparse_manifest()
+    {
+        const string appExecutable = "NOBA.Archive.App.exe";
+        var manifest = File.ReadAllText(Path.Combine(RepoRoot(), "packaging", "sparse", "AppxManifest.xml"));
+        var build = Read(BuildScript);
+        var register = Read(RegisterScript);
+
+        Assert.Contains($"Executable=\"{appExecutable}\"", manifest);
+        Assert.Contains(appExecutable, build);
+        Assert.Contains(appExecutable, register);
+        Assert.Contains("dotnet publish $AppProject", build);
+    }
+
     /// <summary>
     /// Both scripts must name both required DLLs, spelled as
     /// <see cref="ShellPackageManifest"/> spells them.
@@ -57,6 +72,7 @@ public sealed class ShellPayloadContractTests
         Assert.Contains(ShellPackageManifest.AdapterLibrary, code);
         Assert.Contains(ShellPackageManifest.BridgeLibrary, code);
     }
+
 
     /// <summary>
     /// The manifest's COM class Path and the payload's adapter are the same file. If they were not,
@@ -88,6 +104,24 @@ public sealed class ShellPayloadContractTests
         Assert.Contains("runtimeconfig.json", Read(BuildScript));
     }
 
+    [Fact]
+    public void The_shell_bridge_runtime_is_bundled_and_hostfxr_is_loaded_from_the_payload()
+    {
+        var build = Read(BuildScript);
+        var host = File.ReadAllText(Path.Combine(RepoRoot(), "src", "NOBA.Archive.ShellAdapter", "ClrHost.cpp"));
+
+        Assert.Contains("dotnet publish $BridgeProject", build, StringComparison.Ordinal);
+        Assert.Contains("--self-contained false", build, StringComparison.Ordinal);
+        Assert.Contains("-r win-x64", build, StringComparison.Ordinal);
+        Assert.Contains("includedFrameworks", build, StringComparison.Ordinal);
+        Assert.Contains("hostfxr.dll", build, StringComparison.Ordinal);
+        Assert.Contains("hostfxrPath.c_str()", host, StringComparison.Ordinal);
+        Assert.Contains("directory.c_str()", host, StringComparison.Ordinal);
+        Assert.Contains("hostfxr_smoke.cpp", build, StringComparison.Ordinal);
+        Assert.Contains("bundled ShellBridge runtime loaded and queried through app-local hostfxr", build, StringComparison.Ordinal);
+        Assert.Contains("shared\\Microsoft.NETCore.App", build, StringComparison.Ordinal);
+    }
+
     /// <summary>
     /// The build fails when either required DLL is absent, rather than producing a directory the
     /// register script will reject later with less context.
@@ -96,9 +130,75 @@ public sealed class ShellPayloadContractTests
     public void The_build_fails_clearly_when_a_required_library_is_missing()
     {
         var code = Read(BuildScript);
+        var register = Read(RegisterScript);
 
         Assert.Contains("the payload is missing", code);
         Assert.Contains("exit 1", code);
+    }
+
+    [Fact]
+    public void The_release_payload_copies_and_requires_managed_dependency_notices()
+    {
+        var build = Read(BuildScript);
+        var noticeBuilder = Read("copy-third-party-notices.ps1");
+        var sbomBuilder = Read("generate-sbom.ps1");
+        var register = Read(RegisterScript);
+        var msi = File.ReadAllText(Path.Combine(RepoRoot(), "installer", "build-msi.ps1"));
+
+        Assert.Contains("copy-third-party-notices.ps1", build, StringComparison.Ordinal);
+        Assert.Contains("ThirdPartyNotices.md", build, StringComparison.Ordinal);
+        Assert.Contains("generate-sbom.ps1", build, StringComparison.Ordinal);
+        Assert.Contains("building third-party notices failed: $($_.Exception.Message)", build, StringComparison.Ordinal);
+        Assert.Contains("SBOM generation failed: $($_.Exception.Message)", build, StringComparison.Ordinal);
+        Assert.DoesNotContain("building third-party notices failed ($LASTEXITCODE)", build, StringComparison.Ordinal);
+        Assert.DoesNotContain("SBOM generation failed ($LASTEXITCODE)", build, StringComparison.Ordinal);
+        Assert.Contains("bom.cdx.json", build, StringComparison.Ordinal);
+        Assert.Contains("CycloneDX", sbomBuilder, StringComparison.Ordinal);
+        Assert.Contains("bomFormat", sbomBuilder, StringComparison.Ordinal);
+        Assert.Contains("$rootDependencyNames", sbomBuilder, StringComparison.Ordinal);
+        Assert.Contains("One or more SBOM components are not reachable", sbomBuilder, StringComparison.Ordinal);
+        Assert.Contains("$licenseEntry = @{ expression = $expression }", sbomBuilder, StringComparison.Ordinal);
+        Assert.Contains("NOBA.Archive.App.deps.json", noticeBuilder, StringComparison.Ordinal);
+        Assert.Contains("Microsoft.NETCore.App.Runtime.win-x64", noticeBuilder, StringComparison.Ordinal);
+        Assert.Contains("ThirdPartyNotices.md", register, StringComparison.Ordinal);
+        Assert.Contains("bom.cdx.json", register, StringComparison.Ordinal);
+        Assert.Contains("ThirdPartyNotices.md", msi, StringComparison.Ordinal);
+        Assert.Contains("bom.cdx.json", msi, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_disposable_payload_smoke_uses_synthetic_samples_and_checks_extracted_hashes()
+    {
+        var smoke = Read("smoke-payload.ps1");
+
+        Assert.Contains("NOBA-Archive-smoke-", smoke, StringComparison.Ordinal);
+        Assert.Contains("'zip', '7z', 'tar'", smoke, StringComparison.Ordinal);
+        Assert.Contains("'gzip'", smoke, StringComparison.Ordinal);
+        Assert.Contains("ملاحظة عربية.txt", smoke, StringComparison.Ordinal);
+        Assert.Contains("Get-FileHash", smoke, StringComparison.Ordinal);
+        Assert.Contains("Remove-Item -LiteralPath $resolvedSampleRoot -Recurse -Force", smoke, StringComparison.Ordinal);
+        Assert.DoesNotContain("User's archives", smoke, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_payload_carries_the_7zip_license_notice_and_native_manifest()
+    {
+        var code = Read(BuildScript);
+        var register = Read(RegisterScript);
+
+        Assert.Contains("LICENSE-7zip.txt", code);
+        Assert.Contains("native-manifest.json", code);
+        Assert.Contains("native\\LICENSE-7zip.txt", code);
+        Assert.Contains("installer\\native-manifest.json", code);
+        Assert.Contains("7-Zip license notice and native binary manifest copied into the payload", code);
+        Assert.Contains("ConvertFrom-Json", code);
+        Assert.Contains("architecture -eq 'x64'", code);
+        Assert.Contains("FileVersionInfo", code);
+        Assert.Contains("Get-FileHash", code);
+        Assert.Contains("does not match the x64 native manifest", code);
+        Assert.Contains("'7z.dll'", register);
+        Assert.Contains("'LICENSE-7zip.txt'", register);
+        Assert.Contains("'native-manifest.json'", register);
     }
 
     // ---------------------------------------------------------------------------------------------
@@ -187,15 +287,19 @@ public sealed class ShellPayloadContractTests
     }
 
     /// <summary>
-    /// The build must not need nuget.org. The VM's verified toolchain is four components, and network
-    /// access to a package feed is not one of them.
+    /// The installable payload uses the same NuGet package dependencies as a shipping build. The
+    /// offline test switch substitutes a framework reference and is not a release configuration.
     /// </summary>
     [Fact]
-    public void The_build_needs_no_package_feed()
+    public void The_payload_uses_shipping_package_dependencies()
     {
-        var code = Read(BuildScript);
+        var code = StripComments(Read(BuildScript));
 
-        Assert.Contains("NobaOfflineBuild=true", code);
+        Assert.Contains("dotnet publish $BridgeProject", code);
+        Assert.Contains("dotnet publish $CliProject", code);
+        Assert.False(code.Contains("NobaOfflineBuild=true", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains("-r win-x64 --self-contained true", code);
+        Assert.Contains("includedFrameworks", code);
     }
 
     /// <summary>
@@ -255,6 +359,29 @@ public sealed class ShellPayloadContractTests
         var code = Read(BuildScript);
 
         Assert.Contains(ShellPackageManifest.CommandLineHost, code);
+    }
+
+    [Theory]
+    [InlineData("Square44x44Logo.png", 44)]
+    [InlineData("Square150x150Logo.png", 150)]
+    [InlineData("StoreLogo.png", 50)]
+    public void Sparse_manifest_logos_are_real_png_assets_in_the_package_and_external_payload(string name, int size)
+    {
+        var path = Path.Combine(RepoRoot(), "packaging", "sparse", "Assets", name);
+        Assert.True(File.Exists(path), $"{path} is missing");
+
+        var bytes = File.ReadAllBytes(path);
+        Assert.True(bytes.Length >= 24, $"{name} is not a complete PNG");
+        Assert.Equal(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }, bytes[..8]);
+        Assert.Equal(size, BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(16, 4)));
+        Assert.Equal(size, BinaryPrimitives.ReadInt32BigEndian(bytes.AsSpan(20, 4)));
+
+        var build = Read(BuildScript);
+        var register = Read(RegisterScript);
+        Assert.Contains("packaging\\sparse\\Assets", build, StringComparison.Ordinal);
+        Assert.Contains("payloadAssets", build, StringComparison.Ordinal);
+        Assert.Contains(name, register, StringComparison.Ordinal);
+        Assert.Contains("Assets\\$logo", register, StringComparison.Ordinal);
     }
 
     private static string Read(string script) => File.ReadAllText(ScriptPath(script));

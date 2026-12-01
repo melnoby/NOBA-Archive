@@ -24,19 +24,19 @@ public sealed class SearchArchiveTests
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(Path.Combine(source, "notes"));
         Directory.CreateDirectory(Path.Combine(source, "images"));
-        await File.WriteAllTextAsync(Path.Combine(source, "notes", "report.txt"), "alpha");
-        await File.WriteAllTextAsync(Path.Combine(source, "images", "REPORT.png"), "bravo");
-        await File.WriteAllTextAsync(Path.Combine(source, "notes", "other.csv"), "charlie");
+        await File.WriteAllTextAsync(Path.Combine(source, "notes", "report.txt"), "alpha", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "images", "REPORT.png"), "bravo", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "notes", "other.csv"), "charlie", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var byName = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("report"));
+        var byName = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("report"), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(2, byName.Matches.Count);
 
         // "notes/" is a path fragment, not a file name - BrowseViewModel's existing search cannot find
         // this at all because it only ever looks at Name.
-        var byFolder = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("notes/"));
+        var byFolder = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("notes/"), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(2, byFolder.Matches.Count);
         Assert.All(
             byFolder.Matches,
@@ -52,14 +52,14 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-002");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "alpha");
-        await File.WriteAllTextAsync(Path.Combine(source, "B.TXT"), "bravo");
-        await File.WriteAllTextAsync(Path.Combine(source, "c.csv"), "charlie");
+        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "alpha", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "B.TXT"), "bravo", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "c.csv"), "charlie", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.Extensions(".txt"));
+        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.Extensions(".txt"), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.Matches.Count);
         Assert.All(
@@ -77,14 +77,14 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-003");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "small.bin"), new string('x', 10));
-        await File.WriteAllTextAsync(Path.Combine(source, "medium.bin"), new string('x', 100));
-        await File.WriteAllTextAsync(Path.Combine(source, "large.bin"), new string('x', 1000));
+        await File.WriteAllTextAsync(Path.Combine(source, "small.bin"), new string('x', 10), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "medium.bin"), new string('x', 100), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "large.bin"), new string('x', 1000), Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.SizeBetween(10, 100));
+        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.SizeBetween(10, 100), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.Matches.Count);
         Assert.All(
@@ -105,17 +105,15 @@ public sealed class SearchArchiveTests
 
         var oldPath = Path.Combine(source, "old.txt");
         var newPath = Path.Combine(source, "new.txt");
-        await File.WriteAllTextAsync(oldPath, "old");
-        await File.WriteAllTextAsync(newPath, "new");
+        await File.WriteAllTextAsync(oldPath, "old", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(newPath, "new", Xunit.TestContext.Current.CancellationToken);
         File.SetLastWriteTime(oldPath, new DateTime(2018, 1, 1, 0, 0, 0, DateTimeKind.Local));
         File.SetLastWriteTime(newPath, new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Local));
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(
-            sandbox.Combine("out.zip"),
-            b => b.ModifiedBetween(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), null));
+        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.ModifiedBetween(new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero), null), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(outcome.Matches);
         Assert.True(
@@ -139,11 +137,11 @@ public sealed class SearchArchiveTests
 
         await using var engine = new EngineFixture();
 
-        var directories = await engine.SearchAsync(archive, b => b.Kind(EntryKind.Directory));
+        var directories = await engine.SearchAsync(archive, b => b.Kind(EntryKind.Directory), Xunit.TestContext.Current.CancellationToken);
         Assert.Single(directories.Matches);
         Assert.Equal(EntryKind.Directory, directories.Matches[0].Kind);
 
-        var files = await engine.SearchAsync(archive, b => b.Kind(EntryKind.File));
+        var files = await engine.SearchAsync(archive, b => b.Kind(EntryKind.File), Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(2, files.Matches.Count);
         Assert.All(files.Matches, m => Assert.Equal(EntryKind.File, m.Kind));
     }
@@ -159,17 +157,15 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-006");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "bravo.bin"), new string('x', 50));
-        await File.WriteAllTextAsync(Path.Combine(source, "alpha.bin"), new string('x', 50));
-        await File.WriteAllTextAsync(Path.Combine(source, "zulu.bin"), new string('x', 10));
+        await File.WriteAllTextAsync(Path.Combine(source, "bravo.bin"), new string('x', 50), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "alpha.bin"), new string('x', 50), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "zulu.bin"), new string('x', 10), Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var first = await engine.SearchAsync(
-            sandbox.Combine("out.zip"), b => b.SortedBy(SearchSortKey.UncompressedSize));
-        var second = await engine.SearchAsync(
-            sandbox.Combine("out.zip"), b => b.SortedBy(SearchSortKey.UncompressedSize));
+        var first = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.SortedBy(SearchSortKey.UncompressedSize), Xunit.TestContext.Current.CancellationToken);
+        var second = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.SortedBy(SearchSortKey.UncompressedSize), Xunit.TestContext.Current.CancellationToken);
 
         var firstOrder = first.Matches.Select(m => m.DisplayPath).ToList();
         var secondOrder = second.Matches.Select(m => m.DisplayPath).ToList();
@@ -190,15 +186,15 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-007");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "zulu.txt"), "z");
-        await File.WriteAllTextAsync(Path.Combine(source, "alpha.txt"), "a");
-        await File.WriteAllTextAsync(Path.Combine(source, "mike.txt"), "m");
+        await File.WriteAllTextAsync(Path.Combine(source, "zulu.txt"), "z", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "alpha.txt"), "a", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "mike.txt"), "m", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var listing = await engine.ListAsync(sandbox.Combine("out.zip"));
-        var search = await engine.SearchAsync(sandbox.Combine("out.zip"));
+        var listing = await engine.ListAsync(sandbox.Combine("out.zip"), Xunit.TestContext.Current.CancellationToken);
+        var search = await engine.SearchAsync(sandbox.Combine("out.zip"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(
             listing.Entries.Select(e => e.DisplayPath),
@@ -219,16 +215,19 @@ public sealed class SearchArchiveTests
         Directory.CreateDirectory(source);
         for (var i = 0; i < 10; i++)
         {
-            await File.WriteAllTextAsync(Path.Combine(source, $"file{i:D2}.txt"), "content");
+            await File.WriteAllTextAsync(Path.Combine(source, $"file{i:D2}.txt"), "content", Xunit.TestContext.Current.CancellationToken);
         }
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(
+            sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var buffered = await engine.SearchAsync(sandbox.Combine("out.zip"));
+        var buffered = await engine.SearchAsync(
+            sandbox.Combine("out.zip"), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var streamed = new List<ArchiveEntry>();
-        await foreach (var entry in engine.StreamSearchAsync(sandbox.Combine("out.zip")))
+        await foreach (var entry in engine.StreamSearchAsync(
+                           sandbox.Combine("out.zip"), cancellationToken: Xunit.TestContext.Current.CancellationToken))
         {
             streamed.Add(entry);
         }
@@ -237,7 +236,8 @@ public sealed class SearchArchiveTests
 
         // Abandoned after the first match: must not throw, and must leave nothing to clean up.
         var seen = 0;
-        await foreach (var _ in engine.StreamSearchAsync(sandbox.Combine("out.zip")))
+        await foreach (var _ in engine.StreamSearchAsync(
+                           sandbox.Combine("out.zip"), cancellationToken: Xunit.TestContext.Current.CancellationToken))
         {
             if (++seen >= 1)
             {
@@ -258,13 +258,19 @@ public sealed class SearchArchiveTests
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
         await File.WriteAllTextAsync(
-            Path.Combine(source, "تقرير-الربع-الثالث.txt"), "content", Encoding.UTF8);
-        await File.WriteAllTextAsync(Path.Combine(source, "other.txt"), "content", Encoding.UTF8);
+            Path.Combine(source, "تقرير-الربع-الثالث.txt"), "content", Encoding.UTF8,
+            Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(
+            Path.Combine(source, "other.txt"), "content", Encoding.UTF8,
+            Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(
+            sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("الربع"));
+        var outcome = await engine.SearchAsync(
+            sandbox.Combine("out.zip"), b => b.NameContains("الربع"),
+            Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(outcome.Matches);
         Assert.True(outcome.Matches[0].DisplayPath.Contains("الربع", StringComparison.Ordinal));
@@ -288,7 +294,7 @@ public sealed class SearchArchiveTests
             ("notes.txt", "fine"));
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.SearchAsync(archive, b => b.Extensions(".exe"));
+        var outcome = await engine.SearchAsync(archive, b => b.Extensions(".exe"), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.Matches.Count);
         Assert.Contains(
@@ -308,14 +314,14 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-011");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "a");
-        await File.WriteAllTextAsync(Path.Combine(source, "b.txt"), "b");
-        await File.WriteAllTextAsync(Path.Combine(source, "c.txt"), "c");
+        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "a", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "b.txt"), "b", Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "c.txt"), "c", Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.Extensions(".pdf"));
+        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.Extensions(".pdf"), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Empty(outcome.Matches);
         Assert.Equal(3, outcome.EntriesScanned);
@@ -329,18 +335,16 @@ public sealed class SearchArchiveTests
         using var sandbox = new TempDirectory("SRC-012");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(source);
-        await File.WriteAllTextAsync(Path.Combine(source, "report.txt"), new string('x', 10));
-        await File.WriteAllTextAsync(Path.Combine(source, "report.csv"), new string('x', 10));
-        await File.WriteAllTextAsync(Path.Combine(source, "other.txt"), new string('x', 10));
+        await File.WriteAllTextAsync(Path.Combine(source, "report.txt"), new string('x', 10), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "report.csv"), new string('x', 10), Xunit.TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "other.txt"), new string('x', 10), Xunit.TestContext.Current.CancellationToken);
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(sandbox.Combine("out.zip"), [source]);
+        await engine.CreateAsync(sandbox.Combine("out.zip"), [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.SearchAsync(
-            sandbox.Combine("out.zip"),
-            b => b.NameContains("report").Extensions(".txt"));
+        var outcome = await engine.SearchAsync(sandbox.Combine("out.zip"), b => b.NameContains("report").Extensions(".txt"), Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(outcome.Matches);
-        Assert.True(outcome.Matches[0].DisplayPath.EndsWith("report.txt", StringComparison.Ordinal));
+        Assert.EndsWith("report.txt", outcome.Matches[0].DisplayPath, StringComparison.Ordinal);
     }
 }

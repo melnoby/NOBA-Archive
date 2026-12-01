@@ -1,12 +1,14 @@
 # Windows shell integration — product contract
 
-DROP 08. What NOBA Archive offers when you right-click, where each action goes, and what is not
-built yet.
+DROP 08. What NOBA Archive offers when you right-click, where each action goes, and what remains
+to finish before release.
 
-> **Status.** The action model, the launch contract and the registration manifest are implemented and
-> tested. The **shipping registration mechanism from ADR-0006 — a WiX MSI plus a signed sparse MSIX
-> package hosting an `IExplorerCommand` server — is not built.** An interim classic-handler script
-> stands in. See [Installation](#installation) for exactly what that costs.
+> **Status (2026-10-29).** The action model, generated sparse manifest, native `IExplorerCommand`
+> adapter, and development pack/register scripts are implemented. A self-contained x64 payload
+> and an unsigned core WiX MSI are built and verified. The MSI does not yet install/register
+> the sparse package. Production signing is unavailable, and this machine blocks package
+> registration with `AllowAllTrustedApps = 0`; the modern Explorer menu has not passed visible
+> acceptance.
 
 ## Supported actions
 
@@ -121,9 +123,10 @@ ordered list of arguments, each either a fixed word or a slot:
 | `FormatId` | the chosen format's id |
 
 `ShellLauncher.PlanFor` fills the slots. `noba-ar shell-manifest` publishes the same list as tokens so
-an installer can register a command that means the same thing. A future `IExplorerCommand` adapter
-reads the same table. **None of them may compose a command of their own**, and `SHELL-054` compares
-what the manifest declares against what the table says, per entry, executable included.
+an installer can register a command that means the same thing. The implemented `IExplorerCommand`
+adapter consumes the same generated entry identities. **None of them may compose a command of
+their own**, and `SHELL-054` compares what the manifest declares against what the table says, per
+entry, executable included.
 
 This is the correction for D2 and D3. `shell-register.ps1` used to build `"<exe>" <verb> "%1"` from
 the verb name alone, so *Compress to* registered as `noba-ar create "%1"` — the selected file taken as
@@ -255,12 +258,18 @@ direction.
 
 ADR-0006 chose an unpackaged EXE installed by a WiX MSI, plus a **signed sparse MSIX package** that
 registers an `IExplorerCommand` COM server — which is what Windows 11 requires for the top-level
-context menu. That decision stands and is not being replaced. It is simply not built:
+context menu. That decision stands and is not being replaced. Its core adapter path is implemented,
+but release deployment is not complete:
 
-- there is no WiX project, no `AppxManifest.xml`, and no shell-extension project in this repository
-- a sparse package will not register without a certificate the machine trusts, and none has been
-  procured (ADR-0006 puts procurement at Phase 6)
-- a COM in-process handler cannot be compiled or exercised on the Linux build machine at all
+- `packaging/sparse/AppxManifest.xml`, the native C++ shell-adapter project, and the DEV-only
+  `modern-menu-register.ps1` pack/sign/register flow are present. The x64 payload build and Windows
+  argument round-trip checks pass.
+- an unsigned WiX core MSI exists, but there is no production signing certificate; the development
+  certificate is not a release credential, and the MSI does not yet integrate the sparse package.
+- registration preflight detects `AllowAllTrustedApps = 0` on this managed Windows 11 machine and
+  refuses to attempt `Add-AppxPackage`. No policy or security setting was changed.
+- the package has not been registered and the Explorer-visible modern menu has not passed manual
+  verification. A build of the COM adapter is evidence of compilation, not of Explorer activation.
 
 So `shell-register.ps1` writes the **classic `ContextMenuHandlers` entries** instead — which ADR-0006
 already names as the Windows 10 opt-in fallback. Per-user, `HKCU`, no package, no signature, no
@@ -329,17 +338,18 @@ these types are the structured form of what it invokes. Nothing is named for Win
 
 ## Known limitations
 
-- **SHELL-L1 — the Windows 11 top-level menu is not implemented.** ADR-0006's sparse package and
-  `IExplorerCommand` server are unbuilt; the interim classic handler lands under "Show more options"
-  on Windows 11. This is the largest gap in the drop.
-- **SHELL-L2 — registry labels are English only.** A `MUIVerb` holds one string. Per-language labels
-  arrive with the runtime handler, which supplies them from `LocalizedStrings`.
-- **SHELL-L3 — no single instance.** Each shell action starts a new process; there is no activation
+- **SHELL-L1 — the Windows 11 top-level menu is implemented but not deployed.** The sparse
+  package and `IExplorerCommand` server build; the unsigned core MSI does not register them, and
+  this machine policy blocks sparse-package registration. The classic handler remains the only
+  shell surface available for acceptance.
+- **SHELL-L2 — the classic registry fallback is English-only.** Its `MUIVerb` holds one string;
+  the modern bridge already returns localized English and Arabic titles, but deployment and visible
+  acceptance remain blocked under SHELL-L1.
   redirection into a running window. `ShellCommandLine.Parse` is the seam a future redirection would
   feed, so adding it changes the lifecycle and not this path.
-- **SHELL-L4 — no production installer.** `shell-register.ps1` registers a *built* application for
-  the current user. It is a development seam, not the MSI, and it does not lay down `7z.dll`, add the
-  install directory to `PATH`, or write `HKLM`.
+- **SHELL-L4 — release packaging is incomplete.** An unsigned WiX MSI installs the self-contained
+  GUI and CLI and records `InstallPath`, but it does not integrate, sign, or register the sparse
+  MSIX. `shell-register.ps1` remains a development-only current-user classic-handler installer.
 - **SHELL-L5 — batch archive actions are absent.** Open, Test and both Extracts require exactly one
   archive; selecting five and choosing Extract here is not offered.
 - **SHELL-L6 — the suggested archive name does not avoid collisions.** `Compress to 7Z` on
@@ -351,10 +361,10 @@ these types are the structured form of what it invokes. Nothing is named for Win
   archive. `ArchiveActionRequest.Inputs` now carries `ShellItem`, so `SuggestedArchivePath` reads the
   directory flag Explorer supplied instead of guessing it from the input count. `SHELL-075` and
   `SHELL-078` hold it. See `docs/DROP08_REAUDIT.md` §16.
-- **SHELL-L7 — nothing in this drop has run on Windows.** The menu logic is proven on Linux; whether
-  Explorer draws it, and what it does when it does, is `scripts/shell-gate.ps1` and a pair of eyes.
-- **SHELL-L8 — the classic surface cannot deliver a multi-selection to one process. FULLY MEASURED
-  2026-08-28.** `%*` expands to nothing (`argc 0`); `"%*"` to an empty string; `"%1"` with
+- **SHELL-L7 — modern Explorer activation has not passed live acceptance.** The x64 native
+  adapter and payload were built and exercised by automated tests on Windows. Registration is
+  blocked by `AllowAllTrustedApps = 0`, and the visible menu has not been verified.
+- **SHELL-L8 — the classic surface cannot deliver a multi-selection to one process. FULLY MEASURED 2026-08-28.** `%*` expands to nothing (`argc 0`); `"%*"` to an empty string; `%1` with
   `MultiSelectModel = Player` produces **one process per selected file** — three files, three pids,
   230 ms apart. There is no third spelling. So `SelectedPaths` has no correct registration on this
   surface at all: `%*` gives no archive, and `"%1"` would give three archives instead of one, which

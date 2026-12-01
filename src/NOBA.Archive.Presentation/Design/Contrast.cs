@@ -69,6 +69,7 @@ public static class Contrast
         new("text.secondary", "surface.raised", ContrastRole.BodyText),
         new("text.secondary", "surface.sunken", ContrastRole.BodyText),
         new("text.onAccent", "accent.default", ContrastRole.BodyText),
+        new("text.onAccent", "accent.hover", ContrastRole.BodyText),
 
         // Security state is read as text, so it is held to body contrast rather than to the boundary
         // threshold. A refusal the user has to squint at is a refusal that gets dismissed.

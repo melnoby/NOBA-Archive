@@ -50,11 +50,11 @@ public sealed class ExtractionFailureInjectionTests
 
         // Incompressible and comfortably larger than the write budget below, so the fault fires while
         // this entry is still being written, not only once it is already complete.
-        await File.WriteAllBytesAsync(source, RandomNumberGenerator.GetBytes(8 * 1024 * 1024));
+        await File.WriteAllBytesAsync(source, RandomNumberGenerator.GetBytes(8 * 1024 * 1024), Xunit.TestContext.Current.CancellationToken);
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [source]);
+        await buildEngine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
@@ -71,7 +71,7 @@ public sealed class ExtractionFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, destination));
+            async () => await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.DiskFull, failure.Error.Code);
         AssertNothingLandedAt(Path.Combine(destination, "large.bin"), sandbox);
@@ -89,7 +89,7 @@ public sealed class ExtractionFailureInjectionTests
 
         var buildEngine = new EngineFixture();
         var archive = sandbox.Combine("source.zip");
-        await buildEngine.CreateAsync(archive, [source]);
+        await buildEngine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         await buildEngine.DisposeAsync();
 
         var destination = sandbox.Combine("out");
@@ -103,7 +103,7 @@ public sealed class ExtractionFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, destination));
+            async () => await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.AccessDenied, failure.Error.Code);
         AssertNothingLandedAt(Path.Combine(destination, "notes.txt"), sandbox);

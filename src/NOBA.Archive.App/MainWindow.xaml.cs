@@ -1,15 +1,19 @@
 using System.ComponentModel;
+using System.Globalization;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media.Imaging;
 using NOBA.Archive.Core.Actions;
 using NOBA.Archive.Core.Operations;
+using NOBA.Archive.Core.Primitives;
 using NOBA.Archive.Presentation.Bidi;
 using NOBA.Archive.Presentation.Design;
 using NOBA.Archive.App.Views;
 using NOBA.Archive.Presentation.Interaction;
 using NOBA.Archive.Presentation.Services;
 using NOBA.Archive.Presentation.ViewModels;
+using NOBA.Archive.Infrastructure.Settings;
 using WinUiFlowDirection = Microsoft.UI.Xaml.FlowDirection;
 
 namespace NOBA.Archive.App;
@@ -32,6 +36,10 @@ public sealed partial class MainWindow : Window
 {
     private int _operationRenderQueued;
     private OperationViewModel? _watched;
+    private readonly SettingsStore _settingsStore;
+    private readonly string? _nativeLibraryWarning;
+    private NobaSettings _settings;
+    private bool _applyingThemePreference;
 
     /// <summary>
     /// False until the view models exist.
@@ -44,16 +52,57 @@ public sealed partial class MainWindow : Window
     /// </remarks>
     private bool _ready;
 
-    public MainWindow(IArchiveWorkspace workspace)
+    public MainWindow(IArchiveWorkspace workspace, SettingsStore settingsStore)
     {
         ArgumentNullException.ThrowIfNull(workspace);
+        ArgumentNullException.ThrowIfNull(settingsStore);
 
         InitializeComponent();
 
-        Shell = new ShellViewModel(workspace);
+        var logoPath = Path.Combine(AppContext.BaseDirectory, "Assets", "NOBA_Archive_24x24.png");
+        if (!File.Exists(logoPath))
+        {
+            throw new FileNotFoundException("The approved NOBA Archive title-bar mark is missing from the application payload.", logoPath);
+        }
+
+        TitleBarLogo.Source = new BitmapImage(new Uri(logoPath, UriKind.Absolute));
+
+        _settingsStore = settingsStore;
+        _nativeLibraryWarning = workspace.NativeLibraryWarning;
+        _settings = settingsStore.Load().Settings;
+        var language = _settings.UiLanguage is { Length: > 0 } languageTag
+            ? UiLanguage.Supported.FirstOrDefault(candidate =>
+                string.Equals(candidate.Tag, languageTag, StringComparison.OrdinalIgnoreCase))
+                ?? UiLanguage.ForCulture(CultureInfo.CurrentUICulture)
+            : UiLanguage.ForCulture(CultureInfo.CurrentUICulture);
+        Shell = new ShellViewModel(workspace, language)
+        {
+            Theme = ResolveTheme(_settings.Theme, Root.ActualTheme),
+        };
+
+        if (_settings.DefaultCreateFormatId is { Length: > 0 } formatId)
+        {
+            var savedFormat = Shell.Create.Options.CreatableFormats.FirstOrDefault(format =>
+                string.Equals(format.Id, formatId, StringComparison.OrdinalIgnoreCase));
+            if (savedFormat is not null)
+            {
+                Shell.Create.Options.Format = savedFormat;
+            }
+        }
+
+        Shell.Create.Options.Profile = _settings.DefaultCompressionProfile;
+        if (_settings.DefaultCompressionProfile == NOBA.Archive.Core.Formats.CompressionProfile.Custom)
+        {
+            Shell.Create.Options.Level = new CompressionLevel(_settings.DefaultCompressionLevel);
+        }
         Browse.Bind(Shell);
         Create.Bind(Shell);
         Operations.Bind(Shell);
+        Settings.Bind(Shell);
+        Settings.SetNativeLibraryWarning(_nativeLibraryWarning);
+        Settings.ThemePreferenceChanged += OnThemePreferenceChanged;
+        Shell.PropertyChanged += OnShellChanged;
+        Shell.Create.Options.PropertyChanged += OnCreateDefaultsChanged;
 
         Shell.Operations.PropertyChanged += OnOperationsChanged;
 
@@ -85,6 +134,95 @@ public sealed partial class MainWindow : Window
 
     public ShellViewModel Shell { get; }
 
+    public string? LastExtractDestination => _settings.LastExtractDestination;
+
+    public void RememberExtractDestination(string destination)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(destination);
+        _settings = _settings with { LastExtractDestination = destination };
+        SavePreferences();
+    }
+
+    private static NOBA.Archive.Presentation.Design.ThemeMode ResolveTheme(AppTheme theme, ElementTheme effectiveTheme) => theme switch
+    {
+        AppTheme.Light => NOBA.Archive.Presentation.Design.ThemeMode.Light,
+        AppTheme.Dark => NOBA.Archive.Presentation.Design.ThemeMode.Dark,
+        _ => effectiveTheme == ElementTheme.Light
+            ? NOBA.Archive.Presentation.Design.ThemeMode.Light
+            : NOBA.Archive.Presentation.Design.ThemeMode.Dark,
+    };
+
+    private void OnShellChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        switch (e.PropertyName)
+        {
+            case nameof(ShellViewModel.Language):
+                ApplyLanguage();
+                SavePreferences();
+                break;
+            case nameof(ShellViewModel.Theme):
+                if (!_applyingThemePreference)
+                {
+                    _settings = _settings with
+                    {
+                        Theme = Shell.Theme == NOBA.Archive.Presentation.Design.ThemeMode.Dark ? AppTheme.Dark : AppTheme.Light,
+                    };
+                }
+                ApplyTheme();
+                Settings.Render(_settings.Theme);
+                SavePreferences();
+                break;
+        }
+    }
+
+    private void SavePreferences()
+    {
+        _settings = _settings with
+        {
+            UiLanguage = Shell.Language.Tag,
+            DefaultCreateFormatId = Shell.Create.Options.Format?.Id ?? _settings.DefaultCreateFormatId,
+            DefaultCompressionProfile = Shell.Create.Options.Profile,
+            DefaultCompressionLevel = Shell.Create.Options.Level.Value,
+        };
+
+        try
+        {
+            _settingsStore.Save(_settings);
+            Settings.ClearSaveError();
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Settings.ShowSaveError(Shell.Text.SettingsSaveFailed);
+        }
+    }
+
+    private void OnCreateDefaultsChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(CreateOptionsViewModel.Format)
+            or nameof(CreateOptionsViewModel.Profile)
+            or nameof(CreateOptionsViewModel.Level))
+        {
+            SavePreferences();
+        }
+    }
+
+    private void OnThemePreferenceChanged(AppTheme theme)
+    {
+        _settings = _settings with { Theme = theme };
+        _applyingThemePreference = true;
+        try
+        {
+            Shell.Theme = ResolveTheme(theme, Root.ActualTheme);
+        }
+        finally
+        {
+            _applyingThemePreference = false;
+        }
+        ApplyTheme();
+        Settings.Render(theme);
+        SavePreferences();
+    }
+
     /// <summary>
     /// The theme the shell is currently painted in.
     /// </summary>
@@ -92,7 +230,7 @@ public sealed partial class MainWindow : Window
     /// Exposed for the dialogs, which live in a popup outside this window's element tree and therefore
     /// inherit nothing from it. Without this a dark shell raises a light modal.
     /// </remarks>
-    public ElementTheme CurrentTheme => Root.RequestedTheme;
+    public ElementTheme CurrentTheme => Root.ActualTheme;
 
     /// <summary>
     /// Keeps the status line current, from whichever thread the notification arrives on.
@@ -318,9 +456,9 @@ public sealed partial class MainWindow : Window
     /// </summary>
     /// <remarks>
     /// Written as one visibility per section rather than as a pair of ternaries, because the pair only
-    /// worked while there were two screens: the moment a third arrived, "not Operations" would have
-    /// meant Browse and Create at once, stacked in the same cell. Settings has no page yet, so its nav
-    /// item stays disabled and this method is never asked to show it.
+    /// worked while there were two screens: the moment more arrived, "not Operations" would have
+    /// meant several screens at once, stacked in the same cell. Each section now has an explicit page,
+    /// including Settings, and this method is the single place that controls their visibility.
     /// </remarks>
     /// <summary>
     /// Finishes a launch that came from the Explorer menu.
@@ -368,6 +506,7 @@ public sealed partial class MainWindow : Window
         Browse.Visibility = section == ShellSection.Browse ? Visibility.Visible : Visibility.Collapsed;
         Create.Visibility = section == ShellSection.Create ? Visibility.Visible : Visibility.Collapsed;
         Operations.Visibility = section == ShellSection.Operations ? Visibility.Visible : Visibility.Collapsed;
+        Settings.Visibility = section == ShellSection.Settings ? Visibility.Visible : Visibility.Collapsed;
 
         if (section == ShellSection.Operations)
         {
@@ -377,18 +516,20 @@ public sealed partial class MainWindow : Window
         {
             Create.Render();
         }
+        else if (section == ShellSection.Settings)
+        {
+            Settings.Render(_settings.Theme);
+        }
     }
 
     private void OnToggleLanguage(object sender, RoutedEventArgs e)
     {
         Shell.ToggleLanguage();
-        ApplyLanguage();
     }
 
     private void OnToggleTheme(object sender, RoutedEventArgs e)
     {
         Shell.ToggleTheme();
-        ApplyTheme();
     }
 
     /// <summary>
@@ -417,10 +558,7 @@ public sealed partial class MainWindow : Window
         NavOperations.Content = text.NavOperations;
         NavSettings.Content = text.NavSettings;
 
-        // Create is a real screen as of this drop, so its item navigates like the other two. Settings
-        // is not built yet, and the control says so rather than accepting a click that goes nowhere.
-        NavSettings.IsEnabled = false;
-        ToolTipService.SetToolTip(NavSettings, text.NotBuiltYet);
+        NavSettings.IsEnabled = true;
 
         LanguageLabel.Text = text.ToggleLanguage;
         ThemeLabel.Text = text.ToggleTheme;
@@ -435,6 +573,7 @@ public sealed partial class MainWindow : Window
         Browse.ApplyLanguage(Shell);
         Create.ApplyLanguage(Shell);
         Operations.ApplyLanguage(Shell);
+        Settings.ApplyLanguage(Shell, _settings.Theme);
         RenderStatus();
         RenderOperation();
         RenderSection();
@@ -510,13 +649,19 @@ public sealed partial class MainWindow : Window
 
         Browse.FontFamily = family;
         Create.FontFamily = family;
+        Operations.FontFamily = family;
+        Settings.FontFamily = family;
     }
 
     private void ApplyTheme()
     {
         var dark = Shell.Theme == NOBA.Archive.Presentation.Design.ThemeMode.Dark;
 
-        Root.RequestedTheme = dark ? ElementTheme.Dark : ElementTheme.Light;
+        Root.RequestedTheme = _settings.Theme == AppTheme.System
+            ? ElementTheme.Default
+            : dark ? ElementTheme.Dark : ElementTheme.Light;
+
+        Operations.ApplyTheme(Shell.Theme);
 
         // The glyph names the theme you would switch to, which is what the button does.
         ThemeGlyph.Text = dark ? "" : "";

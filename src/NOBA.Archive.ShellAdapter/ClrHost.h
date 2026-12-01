@@ -10,10 +10,9 @@
 // build-time dependency on an SDK component for the sake of one path lookup, and the sparse package
 // puts the payload at an external location the loader already has to be told about.
 //
-// THE COLD START IS THE RISK, AND THE PLATFORM HAS THE ANSWER. GetState receives fOkToBeSlow; when it
-// is FALSE and the runtime is not up, the documented return is E_PENDING and the shell re-asks on a
-// background thread (plan section 0.2). So this exposes "is it warm" separately from "answer this",
-// and the warm-up runs on the thread the shell provides for it.
+// THE COLD START IS THE RISK. When GetState cannot block, it returns E_PENDING and queues one
+// background warm-up worker; the native module stays locked until that worker exits. This moves CLR and
+// engine startup off the menu path. The shell can re-ask while the bridge warms.
 
 #pragma once
 
@@ -36,6 +35,10 @@ class ClrHost {
     // and safe to call repeatedly; the shell calls GetState on several threads and two of them racing
     // to start a runtime inside a right-click is not a failure anybody would reproduce on purpose.
     static bool Warm();
+
+    // Starts one detached warm-up worker. The DLL remains pinned while the worker executes.
+    // Returns false only when the worker could not be scheduled; an existing attempt is success.
+    static bool StartWarmup();
 
     // Answers one query. Returns false when the bridge could not be reached or refused to answer, in
     // which case response is untouched. Plan section E.3: on any bridge failure the adapter starts

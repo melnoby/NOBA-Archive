@@ -70,10 +70,10 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a, b]);
+        await engine.CreateAsync(archive, [a, b], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var newFile = await WriteFile(sandbox.Combine("c.txt"), "three");
-        var outcome = await engine.ManageAsync(archive, add: [newFile]);
+        var outcome = await engine.ManageAsync(archive, add: [newFile], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(2, outcome.EntriesKept);
         Assert.Equal(1, outcome.EntriesAdded);
@@ -92,9 +92,9 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a, b]);
+        await engine.CreateAsync(archive, [a, b], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.ManageAsync(archive, remove: [Path_("a.txt")]);
+        var outcome = await engine.ManageAsync(archive, remove: [Path_("a.txt")], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesKept);
         Assert.Equal(1, outcome.EntriesRemoved);
@@ -110,11 +110,9 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a]);
+        await engine.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-        var outcome = await engine.ManageAsync(
-            archive,
-            rename: [new EntryRename(Path_("a.txt"), Path_("renamed.txt"))]);
+        var outcome = await engine.ManageAsync(archive, rename: [new EntryRename(Path_("a.txt"), Path_("renamed.txt"))], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(0, outcome.EntriesKept);
         Assert.Equal(1, outcome.EntriesRenamed);
@@ -133,14 +131,10 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a, b, c]);
+        await engine.CreateAsync(archive, [a, b, c], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var newFile = await WriteFile(sandbox.Combine("d.txt"), "brand new");
-        var outcome = await engine.ManageAsync(
-            archive,
-            remove: [Path_("b.txt")],
-            rename: [new EntryRename(Path_("c.txt"), Path_("c-renamed.txt"))],
-            add: [newFile]);
+        var outcome = await engine.ManageAsync(archive, remove: [Path_("b.txt")], rename: [new EntryRename(Path_("c.txt"), Path_("c-renamed.txt"))], add: [newFile], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesKept);
         Assert.Equal(1, outcome.EntriesRemoved);
@@ -158,14 +152,14 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a]);
-        var before = await File.ReadAllBytesAsync(archive);
+        await engine.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive, remove: [Path_("does-not-exist.txt")]));
+            async () => await engine.ManageAsync(archive, remove: [Path_("does-not-exist.txt")], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>MAN-006: adding a file under a path an existing entry already occupies fails and changes nothing.</summary>
@@ -177,18 +171,18 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a]);
-        var before = await File.ReadAllBytesAsync(archive);
+        await engine.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var collidingDir = sandbox.Combine("colliding");
         var colliding = await WriteFile(Path.Combine(collidingDir, "a.txt"), "different");
         // Added as a loose file so it lands at "a.txt" in the archive, the same path "a.txt" already has.
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive, add: [colliding]));
+            async () => await engine.ManageAsync(archive, add: [colliding], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -210,15 +204,15 @@ public sealed class ManageArchiveTests
 
         await using (var setup = new EngineFixture())
         {
-            await setup.CreateAsync(archive, [a]);
+            await setup.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
         }
 
-        var before = await File.ReadAllBytesAsync(archive);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         // Large and incompressible, so writing it blows the budget below long before the replacement
         // archive is finished - a mid-write failure, not a same-as-CreateNew failure in disguise.
         var bigFile = sandbox.Combine("big.bin");
-        await File.WriteAllBytesAsync(bigFile, RandomNumberGenerator.GetBytes(4 * 1024 * 1024));
+        await File.WriteAllBytesAsync(bigFile, RandomNumberGenerator.GetBytes(4 * 1024 * 1024), Xunit.TestContext.Current.CancellationToken);
 
         var diskFull = new ArchiveOperationException(ArchiveError.Create(
             ArchiveErrorCode.DiskFull,
@@ -234,10 +228,10 @@ public sealed class ManageArchiveTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive, add: [bigFile]));
+            async () => await engine.ManageAsync(archive, add: [bigFile], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.DiskFull, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
 
         foreach (var leftover in Directory.EnumerateFiles(sandbox.Path, ".noba-*.tmp", SearchOption.AllDirectories))
         {
@@ -263,17 +257,10 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.7z");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(
-            archive,
-            [a, b],
-            CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast));
+        await engine.CreateAsync(archive, [a, b], CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var newFile = await WriteFile(sandbox.Combine("c.txt"), "brand new");
-        var outcome = await engine.ManageAsync(
-            archive,
-            options: CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast),
-            remove: [Path_("b.txt")],
-            add: [newFile]);
+        var outcome = await engine.ManageAsync(archive, options: CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Fast), remove: [Path_("b.txt")], add: [newFile], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, outcome.EntriesKept);
         Assert.Equal(1, outcome.EntriesRemoved);
@@ -290,20 +277,17 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a]);
-        var before = await File.ReadAllBytesAsync(archive);
+        await engine.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        var before = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var mismatched = sandbox.Combine("new.txt");
         await WriteFile(mismatched, "two");
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(
-                archive,
-                options: CompressionOptions.ForProfile(ArchiveFormat.Tar, CompressionProfile.Balanced),
-                add: [mismatched]));
+            async () => await engine.ManageAsync(archive, options: CompressionOptions.ForProfile(ArchiveFormat.Tar, CompressionProfile.Balanced), add: [mismatched], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
-        Assert.Equal(before, await File.ReadAllBytesAsync(archive));
+        Assert.Equal(before, await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>MAN-010: a request with nothing to add, remove, or rename is refused rather than silently rewriting.</summary>
@@ -315,10 +299,10 @@ public sealed class ManageArchiveTests
         var archive = sandbox.Combine("out.zip");
 
         await using var engine = new EngineFixture();
-        await engine.CreateAsync(archive, [a]);
+        await engine.CreateAsync(archive, [a], cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ManageAsync(archive));
+            async () => await engine.ManageAsync(archive, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.InvalidConfiguration, failure.Error.Code);
     }

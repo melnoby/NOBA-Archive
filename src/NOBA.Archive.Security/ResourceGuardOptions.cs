@@ -3,8 +3,10 @@ using NOBA.Archive.Core.Primitives;
 namespace NOBA.Archive.Security;
 
 /// <summary>
-/// Archive-bomb thresholds. Every one is configurable: a legitimate 200 GB VM image inside a 7z must
-/// not be blocked, it must prompt once with the real numbers.
+/// Archive-bomb thresholds. The current app uses code-level defaults and fails closed when an active
+/// limit trips; it does not expose these as user settings or provide an override prompt. Memory-budget
+/// Memory estimates are applied to recognized native LZMA, LZMA2, and PPMd methods; nested-depth remains inactive because no
+/// feature auto-opens nested archives (L43).
 /// </summary>
 public sealed record ResourceGuardOptions
 {
@@ -16,7 +18,7 @@ public sealed record ResourceGuardOptions
 
     public ByteSize MaxTotalExpandedSize { get; init; } = ByteSize.FromGibibytes(2048);
 
-    /// <summary>Fraction of physical RAM a single allocation request may claim.</summary>
+    /// <summary>Threshold for native decoder memory estimates and any native memory-use callback.</summary>
     public double MaxMemoryFraction { get; init; } = 0.25d;
 
     public int MaxNestedArchiveDepth { get; init; } = 2;

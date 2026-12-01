@@ -1,0 +1,4 @@
+MASTER SVG POLICY
+The Master SVG is an exact-preservation wrapper around the approved artwork.
+Do not redraw, reshape, or replace the N/Ribbon/Archive silhouette.
+The only approved identity variable for this edition is the purple accent system.

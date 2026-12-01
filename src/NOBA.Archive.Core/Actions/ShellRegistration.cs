@@ -56,7 +56,7 @@ public enum ShellHost
 /// <param name="TextKey">The localisation key for the menu label. The menu is never English in a registry string.</param>
 /// <param name="InterimLabel">
 /// The English label the classic registry handler needs, and the only reason it exists.
-/// A registry <c>MUIVerb</c> holds one string; ADR-0006's <c>IExplorerCommand</c> handler will supply
+/// A registry <c>MUIVerb</c> holds one string; ADR-0006's <c>IExplorerCommand</c> handler supplies
 /// labels at runtime from <c>LocalizedStrings</c> in whichever language the user is in, and this field
 /// dies with the stopgap. <c>SHELL-031</c> asserts it matches the real English text, so the two cannot
 /// drift while both exist.
@@ -87,10 +87,10 @@ public sealed record ShellVerb(
 /// </para>
 /// <para>
 /// So there is one list, both directions read it, and <c>SHELL-023</c> asserts that every key install
-/// creates is a key uninstall removes. The registration <em>mechanism</em> — sparse MSIX and an
-/// <c>IExplorerCommand</c> server per ADR-0006 — is not here and is not implemented in this drop; what
-/// is here is the description that mechanism will consume, so building it later is wiring rather than
-/// re-deciding.
+/// creates is a key uninstall removes. The registration mechanism lives in the packaging scripts,
+/// sparse MSIX and native <c>IExplorerCommand</c> projects; those consume this action description and
+/// keep their generated identities aligned with it. The current core MSI and sparse package are
+/// separate release artifacts; MSI integration and signing remain open.
 /// </para>
 /// </remarks>
 public static class ShellRegistration

@@ -36,13 +36,16 @@ public sealed class SevenZipArchiveProvider : IArchiveProvider, IDisposable
 
     private readonly SevenZipLibrary _library;
     private readonly IFormatDetector _detector;
+    private readonly IResourceGuard _resourceGuard;
 
-    public SevenZipArchiveProvider(SevenZipLibrary library, IFormatDetector detector)
+    public SevenZipArchiveProvider(SevenZipLibrary library, IFormatDetector detector, IResourceGuard resourceGuard)
     {
         ArgumentNullException.ThrowIfNull(library);
         ArgumentNullException.ThrowIfNull(detector);
+        ArgumentNullException.ThrowIfNull(resourceGuard);
         _library = library;
         _detector = detector;
+        _resourceGuard = resourceGuard;
     }
 
     public string ProviderId => "sevenzip-native";
@@ -153,7 +156,7 @@ public sealed class SevenZipArchiveProvider : IArchiveProvider, IDisposable
                 source.DisplayName));
 
         return await SevenZipSession
-            .OpenAsync(_library, format, FormatIdFor(format), stream, source.DisplayName, passwords, cancellationToken)
+            .OpenAsync(_library, format, FormatIdFor(format), stream, source.DisplayName, passwords, _resourceGuard, cancellationToken)
             .ConfigureAwait(false);
     }
 
@@ -244,6 +247,7 @@ internal sealed class SevenZipSession : IArchiveSession
     private readonly OpenCallback? _openCallback;
     private readonly IReadOnlyList<ArchiveItem> _items;
     private readonly IPasswordProvider _passwords;
+    private readonly IResourceGuard _resourceGuard;
     private readonly string? _displayName;
     private Password? _password;
     private bool _disposed;
@@ -255,6 +259,7 @@ internal sealed class SevenZipSession : IArchiveSession
         OpenCallback? openCallback,
         IReadOnlyList<ArchiveItem> items,
         IPasswordProvider passwords,
+        IResourceGuard resourceGuard,
         string? displayName,
         Password? password)
     {
@@ -265,6 +270,7 @@ internal sealed class SevenZipSession : IArchiveSession
         _openCallback = openCallback;
         _items = items;
         _passwords = passwords;
+        _resourceGuard = resourceGuard;
         _displayName = displayName;
 
         long files = 0, directories = 0, encrypted = 0, uncompressed = 0, compressed = 0;
@@ -328,17 +334,19 @@ internal sealed class SevenZipSession : IArchiveSession
         Stream stream,
         string? displayName,
         IPasswordProvider passwords,
+        IResourceGuard resourceGuard,
         CancellationToken cancellationToken)
     {
         var wrapper = new InStreamWrapper(stream);
-        OpenCallback? callback = null;
+        OpenCallback? callback = new(null, resourceGuard);
         Password? password = null;
         InArchive? archive = null;
 
         try
         {
             archive = new InArchive(library.CreateArchiveHandler(Iid.Handler(formatId)));
-            var hr = archive.Open(wrapper);
+            var hr = archive.Open(wrapper, callback);
+            ThrowIfMemoryBudgetTripped(callback.MemoryBudgetTrip, displayName);
 
             if (hr != Hresult.S_OK && format == ArchiveFormat.Rar)
             {
@@ -347,7 +355,8 @@ internal sealed class SevenZipSession : IArchiveSession
                 stream.Position = 0;
                 archive = new InArchive(library.CreateArchiveHandler(
                     Iid.Handler(SevenZipArchiveProvider.LegacyRarFormatId)));
-                hr = archive.Open(wrapper);
+                hr = archive.Open(wrapper, callback);
+                ThrowIfMemoryBudgetTripped(callback.MemoryBudgetTrip, displayName);
             }
 
             if (hr == Hresult.S_FALSE && !CarriesSignatureFor(format, stream))
@@ -376,10 +385,12 @@ internal sealed class SevenZipSession : IArchiveSession
                 if (password is not null)
                 {
                     archive.Dispose();
+                    callback.Dispose();
                     stream.Position = 0;
-                    callback = new OpenCallback(Reveal(password));
+                    callback = new OpenCallback(Reveal(password), resourceGuard);
                     archive = new InArchive(library.CreateArchiveHandler(Iid.Handler(formatId)));
                     hr = archive.Open(wrapper, callback);
+                    ThrowIfMemoryBudgetTripped(callback.MemoryBudgetTrip, displayName);
                 }
             }
 
@@ -395,7 +406,7 @@ internal sealed class SevenZipSession : IArchiveSession
             }
 
             var items = archive.ListItems();
-            var session = new SevenZipSession(format, archive, wrapper, callback, items, passwords, displayName, password);
+            var session = new SevenZipSession(format, archive, wrapper, callback, items, passwords, resourceGuard, displayName, password);
             archive = null;
             callback = null;
             password = null;
@@ -455,8 +466,123 @@ internal sealed class SevenZipSession : IArchiveSession
     /// <see cref="Password"/> will not produce a string, which is correct — strings cannot be wiped.
     /// The characters live in an array the callback clears on disposal.
     /// </remarks>
-    private static char[] Reveal(Password password) =>
-        password.Use(static bytes => System.Text.Encoding.UTF8.GetChars(bytes.ToArray()));
+    private static char[] Reveal(Password password) => password.Use(static bytes =>
+    {
+        var utf8 = bytes.Span;
+        var characters = new char[System.Text.Encoding.UTF8.GetCharCount(utf8)];
+        System.Text.Encoding.UTF8.GetChars(utf8, characters);
+        return characters;
+    });
+
+    private static void ThrowIfMemoryBudgetTripped(GuardVerdict? memoryBudgetTrip, string? displayName)
+    {
+        if (memoryBudgetTrip is { IsTripped: true } verdict)
+        {
+            throw new ArchiveOperationException(ArchiveError.Create(
+                ArchiveErrorCode.BombSuspected,
+                verdict.Explanation,
+                displayName));
+        }
+    }
+
+    private void EnsureDeclaredDecoderMemoryWithinBudget()
+    {
+        // The shipped 7-Zip handler does not expose kpidDictionarySize and did not request the
+        // optional memory callback in an integration probe. Its kpidMethod string does expose the
+        // dictionary parameters for LZMA/LZMA2 and memory parameter for PPMd. Treat these values only
+        // as a conservative refusal threshold: they are archive-controlled, so missing/unrecognized
+        // values are never proof that an archive is safe.
+        var largestDeclaredMemory = _items
+            .Where(static item => !item.IsDirectory)
+            .Select(static item => DeclaredDecoderMemory(item.Method))
+            .DefaultIfEmpty()
+            .Max();
+        if (largestDeclaredMemory == 0)
+        {
+            return;
+        }
+
+        ThrowIfMemoryBudgetTripped(
+            _resourceGuard.CheckMemoryBudget(ByteSize.FromBytes(
+                largestDeclaredMemory > long.MaxValue ? long.MaxValue : (long)largestDeclaredMemory)),
+            _displayName);
+    }
+
+    private static ulong DeclaredDecoderMemory(string? method)
+    {
+        if (string.IsNullOrWhiteSpace(method))
+        {
+            return 0;
+        }
+
+        foreach (var marker in new[] { "LZMA2:", "LZMA:" })
+        {
+            var start = method.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (start < 0)
+            {
+                continue;
+            }
+
+            start += marker.Length;
+            var end = start;
+            while (end < method.Length && char.IsAsciiDigit(method[end]))
+            {
+                end++;
+            }
+
+            if (end == start || !byte.TryParse(method.AsSpan(start, end - start), out var exponent) || exponent > 63)
+            {
+                continue;
+            }
+
+            return 1UL << exponent;
+        }
+
+        // 7-Zip's PPMd method property is emitted as PPMD:o6:mem26 (memory size as a power of two).
+        var ppmdMemoryMarker = method.IndexOf(":mem", StringComparison.OrdinalIgnoreCase);
+        if (ppmdMemoryMarker >= 0)
+        {
+            var start = ppmdMemoryMarker + 4;
+            var end = start;
+            while (end < method.Length && char.IsAsciiDigit(method[end]))
+            {
+                end++;
+            }
+
+            if (end > start && byte.TryParse(method.AsSpan(start, end - start), out var exponent) && exponent <= 63)
+            {
+                return 1UL << exponent;
+            }
+        }
+
+        var memoryMarker = method.IndexOf("mem=", StringComparison.OrdinalIgnoreCase);
+        if (memoryMarker < 0)
+        {
+            return 0;
+        }
+
+        var valueStart = memoryMarker + 4;
+        var valueEnd = valueStart;
+        while (valueEnd < method.Length && char.IsAsciiDigit(method[valueEnd]))
+        {
+            valueEnd++;
+        }
+
+        if (valueEnd == valueStart || !ulong.TryParse(method.AsSpan(valueStart, valueEnd - valueStart), out var value))
+        {
+            return 0;
+        }
+
+        var multiplier = valueEnd < method.Length ? char.ToLowerInvariant(method[valueEnd]) switch
+        {
+            'k' => 1024UL,
+            'm' => 1024UL * 1024,
+            'g' => 1024UL * 1024 * 1024,
+            _ => 1UL,
+        } : 1UL;
+
+        return value > ulong.MaxValue / multiplier ? ulong.MaxValue : value * multiplier;
+    }
 
     public async IAsyncEnumerable<ArchiveEntry> ListEntriesAsync(
         [EnumeratorCancellation] CancellationToken cancellationToken)
@@ -500,6 +626,7 @@ internal sealed class SevenZipSession : IArchiveSession
         cancellationToken.ThrowIfCancellationRequested();
 
         var index = IndexOf(entry);
+        EnsureDeclaredDecoderMemoryWithinBudget();
         if (entry.IsEncrypted && _password is null)
         {
             _password = await _passwords
@@ -519,9 +646,11 @@ internal sealed class SevenZipSession : IArchiveSession
 
         using var callback = new ExtractCallback(
             i => i == index ? destination : null,
-            _password is null ? null : Reveal(_password));
+            _password is null ? null : Reveal(_password),
+            resourceGuard: _resourceGuard);
 
         var hr = _archive.Extract(callback, [index]);
+        ThrowIfMemoryBudgetTripped(callback.MemoryBudgetTrip, _displayName);
         if (hr != Hresult.S_OK)
         {
             throw new ArchiveOperationException(ArchiveError.Create(
@@ -584,6 +713,7 @@ internal sealed class SevenZipSession : IArchiveSession
         }
 
         var indices = byIndex.Keys.OrderBy(static i => i).ToArray();
+        EnsureDeclaredDecoderMemoryWithinBudget();
 
         if (byIndex.Values.Any(static e => e.IsEncrypted) && _password is null)
         {
@@ -663,10 +793,18 @@ internal sealed class SevenZipSession : IArchiveSession
                                 : ArchiveErrorCode.UnsupportedOperation,
                             $"Entry '{entry.DisplayPath}': {OperationResult.Describe(result)}.",
                             entry.RawPath));
-                    });
+                    },
+                    _resourceGuard);
 
                 var hr = _archive.Extract(callback, indices);
-                if (hr != Hresult.S_OK && callbackFailure is null)
+                if (callback.MemoryBudgetTrip is { IsTripped: true } memoryTrip)
+                {
+                    callbackFailure = new ArchiveOperationException(ArchiveError.Create(
+                        ArchiveErrorCode.BombSuspected,
+                        memoryTrip.Explanation,
+                        _displayName));
+                }
+                else if (hr != Hresult.S_OK && callbackFailure is null)
                 {
                     // A cancelled extraction is not a corrupt one. The abort reaches 7-Zip as a failed
                     // write callback, so the HRESULT alone cannot tell the two apart - and reporting
@@ -698,6 +836,7 @@ internal sealed class SevenZipSession : IArchiveSession
         CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        EnsureDeclaredDecoderMemoryWithinBudget();
 
         // An archive whose entries are encrypted but whose header is not opens without a password, so
         // by the time anyone tests it there is still none in hand. Extraction asks at this point;
@@ -713,8 +852,12 @@ internal sealed class SevenZipSession : IArchiveSession
 
         // Test mode: 7-Zip decodes everything and verifies CRCs without ever asking for a destination
         // stream, so nothing can be written anywhere even by mistake.
-        using var callback = new ExtractCallback(static _ => null, _password is null ? null : Reveal(_password));
+        using var callback = new ExtractCallback(
+            static _ => null,
+            _password is null ? null : Reveal(_password),
+            resourceGuard: _resourceGuard);
         var hr = _archive.Extract(callback, indices: null, testMode: true);
+        ThrowIfMemoryBudgetTripped(callback.MemoryBudgetTrip, _displayName);
 
         var findings = new List<ArchiveTestFinding>();
         foreach (var (index, result) in callback.Results)

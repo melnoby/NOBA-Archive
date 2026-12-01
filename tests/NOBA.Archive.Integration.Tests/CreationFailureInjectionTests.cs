@@ -55,7 +55,7 @@ public sealed class CreationFailureInjectionTests
         // Incompressible and comfortably larger than the write budget below, so the fault fires
         // during AddAsync rather than only at the end — proving this is a mid-write failure, not a
         // same-as-CreateNew failure in disguise.
-        await File.WriteAllBytesAsync(source, RandomNumberGenerator.GetBytes(8 * 1024 * 1024));
+        await File.WriteAllBytesAsync(source, RandomNumberGenerator.GetBytes(8 * 1024 * 1024), Xunit.TestContext.Current.CancellationToken);
         var archive = sandbox.Combine("out.zip");
 
         var diskFull = new ArchiveOperationException(ArchiveError.Create(
@@ -70,7 +70,7 @@ public sealed class CreationFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [source]));
+            async () => await engine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.DiskFull, failure.Error.Code);
         AssertNothingLandedAt(archive, sandbox);
@@ -96,7 +96,7 @@ public sealed class CreationFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [source]));
+            async () => await engine.CreateAsync(archive, [source], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.AccessDenied, failure.Error.Code);
         AssertNothingLandedAt(archive, sandbox);
@@ -122,7 +122,7 @@ public sealed class CreationFailureInjectionTests
 
         await using var engine = new EngineFixture(password: null, fileSystemOverride: fileSystem);
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.CreateAsync(archive, [locked]));
+            async () => await engine.CreateAsync(archive, [locked], cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.AccessDenied, failure.Error.Code);
         AssertNothingLandedAt(archive, sandbox);

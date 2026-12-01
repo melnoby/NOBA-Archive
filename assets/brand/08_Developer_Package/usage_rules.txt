@@ -1,0 +1,8 @@
+LOCKED IDENTITY RULES
+1. The uploaded FINAL LOCKED board is the source of truth.
+2. Do not change the archive silhouette, N Ribbon, wordmark, typography, proportions, or layout.
+3. Purple is the NOBA Archive accent.
+4. At 16px/24px use the mark only; omit the wordmark.
+5. Minimum clear-space: 10% of mark width.
+6. Light/Dark changes the background only.
+7. State badges are overlays; the base mark stays unchanged.

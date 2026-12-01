@@ -141,10 +141,7 @@ public sealed class FormatMatrixTests
             checkedAny = true;
             var target = sandbox.Combine($"refused{format.PrimaryExtension}");
 
-            await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(
-                target,
-                [source],
-                CompressionOptions.ForProfile(format, CompressionProfile.Balanced)));
+            await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(target, [source], CompressionOptions.ForProfile(format, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
             Assert.False(File.Exists(target), $"{format.Id} refused to create and left a file behind");
         }
@@ -317,27 +314,24 @@ public sealed class FormatMatrixTests
             covered++;
             var archive = sandbox.Combine($"round-trip-{format.Id}{format.PrimaryExtension}");
 
-            var created = await engine.CreateAsync(
-                archive,
-                [source],
-                CompressionOptions.ForProfile(format, CompressionProfile.Balanced));
+            var created = await engine.CreateAsync(archive, [source], CompressionOptions.ForProfile(format, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
             Assert.Equal(AwkwardNames.Length, created.EntriesAdded);
             Assert.True(new FileInfo(archive).Length > 0, $"{format.Id} produced an empty archive");
 
-            var listing = await engine.ListAsync(archive);
+            var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
             Assert.Equal(format, listing.Format);
 
-            var verdict = await engine.TestAsync(archive);
+            var verdict = await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken);
             Assert.True(verdict.IsUsable, $"{format.Id} failed its own integrity test");
 
             var destination = sandbox.Combine($"out-{format.Id}");
-            await engine.ExtractAsync(archive, destination);
+            await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
             Assert.Equal(expected, Tree(destination));
             Assert.Equal(
                 "content of تقرير سنوي.txt",
-                await File.ReadAllTextAsync(Path.Combine(destination, "payload", "تقرير سنوي.txt")));
+                await File.ReadAllTextAsync(Path.Combine(destination, "payload", "تقرير سنوي.txt"), Xunit.TestContext.Current.CancellationToken));
         }
 
         Assert.True(covered >= 2, $"only {covered} multi-entry creatable format(s) were exercised");
@@ -368,39 +362,33 @@ public sealed class FormatMatrixTests
         var latin = await WriteFile(sandbox.Combine("src", "quarterly report.txt"), "content");
         var kept = sandbox.Combine("kept.gz");
 
-        var created = await engine.CreateAsync(
-            kept,
-            [latin],
-            CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced));
+        var created = await engine.CreateAsync(kept, [latin], CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(1, created.EntriesAdded);
 
-        var listing = await engine.ListAsync(kept);
+        var listing = await engine.ListAsync(kept, Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(ArchiveFormat.GZip, listing.Format);
         Assert.Equal("quarterly report.txt", Assert.Single(listing.Entries, static _ => true).DisplayPath);
-        Assert.True((await engine.TestAsync(kept)).IsUsable);
+        Assert.True((await engine.TestAsync(kept, Xunit.TestContext.Current.CancellationToken)).IsUsable);
 
         var destination = sandbox.Combine("out");
-        await engine.ExtractAsync(kept, destination);
-        Assert.Equal("content", await File.ReadAllTextAsync(Path.Combine(destination, "quarterly report.txt")));
+        await engine.ExtractAsync(kept, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        Assert.Equal("content", await File.ReadAllTextAsync(Path.Combine(destination, "quarterly report.txt"), Xunit.TestContext.Current.CancellationToken));
 
         // A name the format cannot carry. The content still round trips exactly; the name falls back
         // to the archive's, because storing an unrepresentable one would be storing something false.
         var arabic = await WriteFile(sandbox.Combine("src", "تقرير.txt"), "محتوى عربي");
         var lost = sandbox.Combine("fallback.gz");
 
-        await engine.CreateAsync(
-            lost,
-            [arabic],
-            CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced));
+        await engine.CreateAsync(lost, [arabic], CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var fallbackDestination = sandbox.Combine("out-fallback");
-        await engine.ExtractAsync(lost, fallbackDestination);
+        await engine.ExtractAsync(lost, fallbackDestination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal("fallback", Tree(fallbackDestination));
         Assert.Equal(
             "محتوى عربي",
-            await File.ReadAllTextAsync(Path.Combine(fallbackDestination, "fallback")));
+            await File.ReadAllTextAsync(Path.Combine(fallbackDestination, "fallback"), Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -423,10 +411,7 @@ public sealed class FormatMatrixTests
 
         var archive = sandbox.Combine("refused.gz");
 
-        var failure = await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(
-            archive,
-            [source],
-            CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced)));
+        var failure = await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(archive, [source], CompressionOptions.ForProfile(ArchiveFormat.GZip, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.UnsupportedMethod, failure.Error.Code);
         Assert.False(File.Exists(archive), "a refused creation left an archive behind");
@@ -463,7 +448,7 @@ public sealed class FormatMatrixTests
             ("safe.txt", "inside"));
 
         var destination = sandbox.Combine("out-zip");
-        var outcome = await engine.ExtractAsync(zip, destination);
+        var outcome = await engine.ExtractAsync(zip, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries);
         Assert.Equal("safe.txt", Tree(destination));
@@ -515,10 +500,7 @@ public sealed class FormatMatrixTests
 
             var archive = sandbox.Combine($"empty-{format.Id}{format.PrimaryExtension}");
 
-            await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(
-                archive,
-                [empty],
-                CompressionOptions.ForProfile(format, CompressionProfile.Balanced)));
+            await Assert.ThrowsAsync<ArchiveOperationException>(async () => await engine.CreateAsync(archive, [empty], CompressionOptions.ForProfile(format, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
             Assert.False(File.Exists(archive), $"{format.Id} left an empty archive behind");
         }
@@ -536,7 +518,7 @@ public sealed class FormatMatrixTests
             var impostor = await WriteFile(sandbox.Combine($"not-an-archive{extension}"), "just some text");
 
             await Assert.ThrowsAsync<ArchiveOperationException>(
-                async () => await engine.ListAsync(impostor));
+                async () => await engine.ListAsync(impostor, Xunit.TestContext.Current.CancellationToken));
         }
     }
 
@@ -570,15 +552,12 @@ public sealed class FormatMatrixTests
             }
 
             var archive = sandbox.Combine($"bulk-{format.Id}{format.PrimaryExtension}");
-            var created = await engine.CreateAsync(
-                archive,
-                [source],
-                CompressionOptions.ForProfile(format, CompressionProfile.Fast));
+            var created = await engine.CreateAsync(archive, [source], CompressionOptions.ForProfile(format, CompressionProfile.Fast), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
             Assert.Equal(count, created.EntriesAdded);
 
             var destination = sandbox.Combine($"bulk-out-{format.Id}");
-            var extracted = await engine.ExtractAsync(archive, destination);
+            var extracted = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
             Assert.Equal(count, extracted.EntriesWritten);
             Assert.Equal(
@@ -618,23 +597,20 @@ public sealed class FormatMatrixTests
             }
 
             var archive = sandbox.Combine($"corrupt-{format.Id}{format.PrimaryExtension}");
-            await engine.CreateAsync(
-                archive,
-                [source],
-                CompressionOptions.ForProfile(format, CompressionProfile.Balanced));
+            await engine.CreateAsync(archive, [source], CompressionOptions.ForProfile(format, CompressionProfile.Balanced), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
-            Assert.True((await engine.TestAsync(archive)).IsUsable, $"{format.Id} was broken before corruption");
+            Assert.True((await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken)).IsUsable, $"{format.Id} was broken before corruption");
 
             // Flip bytes in the middle, where entry data lives rather than the header or the directory.
-            var bytes = await File.ReadAllBytesAsync(archive);
+            var bytes = await File.ReadAllBytesAsync(archive, Xunit.TestContext.Current.CancellationToken);
             for (var i = bytes.Length / 3; i < (bytes.Length / 3) + 64 && i < bytes.Length; i++)
             {
                 bytes[i] ^= 0xFF;
             }
 
-            await File.WriteAllBytesAsync(archive, bytes);
+            await File.WriteAllBytesAsync(archive, bytes, Xunit.TestContext.Current.CancellationToken);
 
-            var verdict = await engine.TestAsync(archive);
+            var verdict = await engine.TestAsync(archive, Xunit.TestContext.Current.CancellationToken);
             Assert.False(
                 verdict.IsUsable && verdict.Findings.Count == 0,
                 $"{format.Id} reported a corrupted archive as clean");

@@ -156,8 +156,8 @@ public sealed class DualSurfaceParityTests
         using var sandbox = new TempDirectory("PAR-005");
         var source = sandbox.Combine("source");
         Directory.CreateDirectory(Path.Combine(source, "nested"));
-        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "alpha");
-        await File.WriteAllTextAsync(Path.Combine(source, "nested", "b.txt"), "bravo");
+        await File.WriteAllTextAsync(Path.Combine(source, "a.txt"), "alpha", TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(Path.Combine(source, "nested", "b.txt"), "bravo", TestContext.Current.CancellationToken);
 
         var archive = sandbox.Combine("from-cli.zip");
         var (exitCode, _, stderr) = await RunCliAsync(["create", archive, source, "--json"]);
@@ -263,7 +263,7 @@ public sealed class DualSurfaceParityTests
             ("b.txt", "bravo"));
 
         var newFile = sandbox.Combine("c.txt");
-        await File.WriteAllTextAsync(newFile, "charlie");
+        await File.WriteAllTextAsync(newFile, "charlie", TestContext.Current.CancellationToken);
 
         await using var host = CreateHost();
         var engineOutcome = await host.GetRequiredService<ManageArchiveHandler>().HandleAsync(

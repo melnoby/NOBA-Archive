@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Runtime.InteropServices;
 
 namespace NOBA.Archive.Backends.SevenZip.Interop;
@@ -8,8 +9,9 @@ public sealed record HandlerInfo(int Index, string Name, Guid ClassId, string Ex
 /// Loads the native library and exposes its four plugin entry points.
 /// </summary>
 /// <remarks>
-/// The library is loaded by absolute path. That is not incidental: it is the DLL-hijacking defence from
-/// THREAT_MODEL.md T8, and the spike adopts it from the first line rather than retrofitting it later.
+/// The library is loaded by absolute path. On Windows, `LoadLibraryExW` scopes dependency lookup to the
+/// library directory and System32 for this call only, so the current directory is excluded without
+/// changing the process-wide DLL search order used by Windows App SDK.
 /// </remarks>
 public sealed unsafe class SevenZipLibrary : IDisposable
 {
@@ -26,12 +28,33 @@ public sealed unsafe class SevenZipLibrary : IDisposable
             throw new FileNotFoundException("The 7-Zip native library was not found.", LibraryPath);
         }
 
-        _handle = NativeLibrary.Load(LibraryPath);
+        _handle = LoadNativeLibrary(LibraryPath);
         _createObject = (delegate* unmanaged<Guid*, Guid*, void**, int>)NativeLibrary.GetExport(_handle, "CreateObject");
         _getNumberOfFormats = (delegate* unmanaged<uint*, int>)NativeLibrary.GetExport(_handle, "GetNumberOfFormats");
         _getHandlerProperty2 = (delegate* unmanaged<uint, uint, PropVariant*, int>)NativeLibrary.GetExport(_handle, "GetHandlerProperty2");
     }
 
+    private const uint LoadLibrarySearchDllLoadDir = 0x0000_0100;
+    private const uint LoadLibrarySearchSystem32 = 0x0000_0800;
+
+    private static nint LoadNativeLibrary(string path)
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return NativeLibrary.Load(path);
+        }
+
+        var handle = LoadLibraryExW(
+            path,
+            nint.Zero,
+            LoadLibrarySearchDllLoadDir | LoadLibrarySearchSystem32);
+        return handle != nint.Zero
+            ? handle
+            : throw new Win32Exception(Marshal.GetLastWin32Error());
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
+    private static extern nint LoadLibraryExW(string fileName, nint file, uint flags);
     public string LibraryPath { get; }
 
     public int FormatCount
@@ -73,7 +96,7 @@ public sealed unsafe class SevenZipLibrary : IDisposable
             return null;
         }
 
-        return BStr.Read(value.Pointer);
+        return BStr.ReadAndFree(value.Pointer);
     }
 
     private Guid ReadGuidProperty(uint index, uint propId)
@@ -86,7 +109,14 @@ public sealed unsafe class SevenZipLibrary : IDisposable
             return Guid.Empty;
         }
 
-        return new Guid(BStr.ReadRaw(value.Pointer, 16));
+        try
+        {
+            return new Guid(BStr.ReadRaw(value.Pointer, 16));
+        }
+        finally
+        {
+            BStr.Free(value.Pointer);
+        }
     }
 
     private bool ReadBoolProperty(uint index, uint propId)

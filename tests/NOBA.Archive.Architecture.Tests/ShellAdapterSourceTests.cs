@@ -91,7 +91,8 @@ public sealed class ShellAdapterSourceTests
     public void The_rule_does_not_fire_on_the_windows_api_the_adapter_must_use()
     {
         const string Legitimate = """
-            HMODULE m = LoadLibraryExW(L"hostfxr.dll", nullptr, LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
+            std::wstring path = directory + L"\\hostfxr.dll";
+            HMODULE m = LoadLibraryExW(path.c_str(), nullptr, LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_DEFAULT_DIRS);
             STARTUPINFOW startup = {};
             std::wstring full = Library() + Startup();
             """;
@@ -186,6 +187,29 @@ public sealed class ShellAdapterSourceTests
                 code.Contains("DllUnregisterServer", StringComparison.Ordinal),
                 $"{Path.GetFileName(file)} self-registers; ADR-0006 registers through the package.");
         }
+    }
+
+    [Fact]
+    public void Cold_fast_getstate_queues_warmup_before_returning_pending()
+    {
+        var source = StripComments(File.ReadAllText(Path.Combine(AdapterRoot(), "NobaExplorerCommand.cpp")));
+        var start = source.IndexOf("if (!ClrHost::IsWarm() && !okToBeSlow)", StringComparison.Ordinal);
+        Assert.True(start >= 0, "GetState must keep an explicit non-blocking cold path");
+        var end = source.IndexOf("if (!EnsureMenu(items))", start, StringComparison.Ordinal);
+        Assert.True(end > start, "the cold branch must precede any menu query");
+        var coldBranch = source[start..end];
+        Assert.Contains("ClrHost::StartWarmup();", coldBranch);
+        Assert.Contains("return E_PENDING;", coldBranch);
+    }
+
+    [Fact]
+    public void Background_warmup_holds_the_native_module_until_its_worker_exits()
+    {
+        var source = StripComments(File.ReadAllText(Path.Combine(AdapterRoot(), "ClrHost.cpp")));
+        Assert.Contains("GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS", source);
+        Assert.Contains("InterlockedIncrement(&g_locks)", source);
+        Assert.Contains("FreeLibraryAndExitThread", source);
+        Assert.Contains("InterlockedCompareExchange(&g_ready", source);
     }
 
     private static string StripComments(string source)

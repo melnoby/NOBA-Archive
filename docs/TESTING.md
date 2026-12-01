@@ -1,8 +1,9 @@
 # NOBA Archive — Testing Strategy
 
-> **Status:** live from Phase 1 — eight suites exist and run. **No test result in this repository may be
-> reported as PASS unless the command was actually executed and its output observed** (rule 51).
-> **Date:** 2026-08-19
+> **Status:** current test map. No test result may be reported as PASS unless the command ran and its
+> output was observed. The latest Windows Release validation (2026-11-10) ran 1,036 tests across 12
+> suites with no failures, errors, or skips; see `docs/PRODUCT_PLAN.md` for the transcript and current
+> release gates.
 
 ## 1. Test pyramid
 
@@ -13,9 +14,9 @@
 | CLI contract | `Cli.Tests` | exit codes, JSON purity, password channel | every build, CI |
 | Parity | `Parity.Tests` | `PAR-###`: both surfaces, one engine | every build, CI |
 | Integration | `Formats.Tests`, `Integration.Tests` | real archives on a real filesystem | CI + local |
-| Security | inside `Security.Tests` + `Integration.Tests`, tagged `Category=Security` | every `SEC-###` in the threat model | CI, gate for release |
+| Security | `Security.Tests`, `Integration.Tests`, and cross-cutting suites | current scenario map in §3 and `docs/THREAT_MODEL.md` | CI and release gates |
 | Performance | `Integration.Tests` tagged `Category=Perf`, BenchmarkDotNet harness | manual + nightly | Phase 8 onward |
-| UI | `Ui.Tests` | happy paths + error paths | nightly + pre-release |
+| UI | `Presentation.Tests`, `App.Tests` | automated presentation/composition coverage; live picker, keyboard and accessibility checks remain manual release gates | pre-release |
 
 ## 2. Fixtures — generated, not committed blobs
 
@@ -55,33 +56,23 @@ not emit `..\` entries:
 Large fixtures (>1 GiB) are generated sparsely at test time and marked `Category=Large` so the default
 `dotnet test` run stays fast.
 
-## 3. Test catalogue (IDs referenced by the threat model)
+## 3. Test catalogue
 
-### Security — all are release gates
+### Security — current automated evidence and gaps
 
-| ID | Scenario | Expected |
+`SEC-###` labels in older reports and fixture names have drifted and are reused; they are not a unique
+catalogue of current tests. Use the test class and method names below as the current evidence.
+
+| Area | Current evidence | Boundary / status |
 |---|---|---|
-| SEC-001 | `..\` traversal entry | entry blocked, reported, nothing written outside destination |
-| SEC-002 | absolute / UNC / device / drive-relative entry | blocked |
-| SEC-003 | ADS in entry name | blocked (never written, never stripped-and-accepted) |
-| SEC-004 | symlink entry escaping destination | not created; reported |
-| SEC-005 | symlink then write-through | second write blocked by post-open handle re-check |
-| SEC-006 | reserved device names (`CON`, `LPT1`), trailing dot/space | **never written under the requested name.** Default policy: deterministic rename with a visible report; `Skip` is a setting. Silent acceptance fails the test |
-| SEC-007 | RTL-override filename | displayed de-spoofed; real extension shown |
-| SEC-008 | ratio / expanded-size / entry-count bombs | user prompted with real numbers; no unbounded write |
-| SEC-009 | zip quine / recursive nesting | auto-open depth limit enforced |
-| SEC-010 | local vs central header mismatch | `CorruptData`, no partial file left behind |
-| SEC-011 | absurd declared dictionary size | allocation refused, clear error |
-| SEC-012 | destination `C:\out` vs sibling `C:\out-evil` | prefix check rejects the sibling |
-| SEC-013 | pre-existing junction inside destination | write refused after handle re-check |
-| SEC-014 | password passed to `ILogger` | password absent from every sink's output |
-| SEC-015 | password never written to settings/temp/registry | filesystem+registry scan finds nothing |
-| SEC-016 | `Password.Dispose()` | backing memory zeroed |
-| SEC-017 | malformed metadata (negative/huge sizes, bad offsets) | no crash, typed error |
-| SEC-018 | archive carries MOTW | every extracted file carries the same zone |
-| SEC-019 | `7z.dll` planted in CWD | not loaded; absolute-path load only |
-| SEC-020 | temp workspace ACL | current user only |
-| SEC-021 | cancelled/crashed operation | temp swept on next start; no partial file under the final name |
+| Path validation and containment | `PathPolicyTests`; `HostileArchiveTests.A_hostile_entry_is_refused_and_writes_nothing_outside_the_destination`; `DualSurfaceParityTests.Both_surfaces_refuse_the_same_entries` | Traversal, rooted paths and ADS are covered at policy and extraction boundaries. |
+| Reparse-point and link defense | `HostileArchiveTests.A_planted_link_in_the_destination_chain_is_refused`; `When_inside_destination_policy_still_refuses_unimplemented_links_instead_of_writing_plain_files` | Fail-closed behavior is tested; OS permission can affect whether the planted-link case runs. |
+| Archive-bomb thresholds | `ResourceGuardTests`; `HostileArchiveTests.A_compression_bomb_is_stopped_while_it_expands`; `The_guard_counts_produced_bytes_not_declared_ones`; `An_archive_that_is_only_a_bomb_in_aggregate_is_stopped`; `SevenZipBackendTests.Large_native_decoder_memory_is_refused_before_extract_and_test` | Active size, ratio and count checks reject. Native LZMA, LZMA2 and PPMd method parameters are conservatively checked against the memory budget before extract/test; the integration probe uses a 96 MiB source and verifies the actual 64 MiB decoder parameter. Missing/unrecognized codec metadata and nested-depth are not covered (L43). There is no user override prompt. |
+| Malformed archives | `HostileArchiveTests.A_corrupted_payload_fails_the_test_command_and_publishes_nothing`; `A_truncated_archive_is_rejected_as_corrupt`; `A_truncated_zip_is_still_reported_as_damaged`; `ManagedFormatFuzzTests`; `NativeArchiveMutationTests` | Native mutation tests are process-isolated; sustained coverage-guided fuzzing remains outstanding. |
+| Password handling | `PrimitiveTests.PasswordTests`; `SecretRedactorTests`; `RedactionTests`; `CompositionRootRedactionTests` | Tests cover ToString/log redaction, disposal and buffer zeroing. No end-to-end filesystem/registry scan proves non-persistence. |
+| Bidi names and Mark of the Web | `Presentation.Tests.BidiTests`; `HostileArchiveTests.A_deceptive_but_contained_name_lands_inside_the_destination`; `MarkOfTheWebTests` | MOTW behavior requires NTFS; Arabic text itself remains supported. |
+| Preview and crash cleanup | `PreviewSessionStoreTests`; `TempWorkspaceTests`; `RealProcessCrashTests` | Expiry and real process-kill cleanup are covered. Preview files remain plaintext until cleanup; secure erasure is not claimed. |
+| Native-library integrity | `SevenZipLibraryIntegrityVerifierTests` | Match, mismatch and missing-manifest cases are covered; live Settings display and signed-install ACL are release gates. |
 
 ### Integration
 
@@ -119,7 +110,7 @@ decode failure (that is exactly how the spike first misreported it);
 | PKG-003 | Uninstall | binaries, sparse package registration, associations, classic handlers and registry keys all removed; `%LOCALAPPDATA%` data left or removed per the user's choice |
 | PKG-004 | `7z.dll` version + SHA-256 manifest check | shipped binary matches the manifest; a mismatch surfaces the documented warning |
 | PKG-005 | Sparse package signature | package is signed and installs without Developer Mode |
-| PKG-006 | Install + smoke + `SEC-###` suite + uninstall on a **Windows 10 1809-level image** (LTSC 2019) | passes, or the release notes state explicitly that the minimum-build image was not validated |
+| PKG-006 | Install + smoke + current security suite + uninstall on a **Windows 10 1809-level image** (LTSC 2019) | passes, or the release notes state explicitly that the minimum-build image was not validated |
 | PKG-007 | `noba-ar.exe` present after install; `HKLM\SOFTWARE\NOBA\Archive` written with `InstallPath`, `CliPath`, `Version`; the **optional** `PATH` entry added only if the user opted in | discovery works with `PATH` untouched; everything added is removed on uninstall |
 
 ### Dual-surface parity (`PAR-###`)
@@ -130,11 +121,14 @@ verified rather than trusted.
 
 | ID | Scenario | Expected |
 |---|---|---|
-| PAR-001 | Extract each `SEC-001..013` hostile archive through both surfaces | identical blocked/allowed decisions and identical blocked-entry reports |
-| PAR-002 | Create → test → extract round-trip per format through both surfaces | byte-identical outputs |
-| PAR-003 | Wrong password, corrupt archive, insufficient disk space | same `ArchiveErrorCode`; CLI maps it to the documented exit code |
-| PAR-004 | Bomb guards tripped | same thresholds and same refusal; CLI is non-interactive and exits `6` |
-| PAR-005 | MOTW propagation | extracted files carry the same zone from either surface |
+| PAR-001 | Hostile entry refusal | `Both_surfaces_refuse_the_same_entries` compares blocked entries and resulting trees |
+| PAR-002 | Benign extraction | `Both_surfaces_produce_the_same_tree_for_a_benign_archive` compares extracted trees |
+| PAR-003 | Bomb refusal | `A_bomb_is_refused_by_both_surfaces` proves engine and CLI both refuse |
+| PAR-004 | Listing parity | `The_cli_listing_matches_the_engine_listing` compares CLI and engine listing results |
+| PAR-005 | Cross-surface archive compatibility | `An_archive_created_by_the_cli_is_read_identically_by_the_engine` |
+| PAR-006 | CLI exit-code contract | `The_cli_reports_documented_exit_codes` |
+| PAR-007 | Search parity | `The_cli_search_matches_the_engine_search` |
+| PAR-008 | Archive-management parity | `The_cli_manage_matches_the_engine_manage` |
 
 ### Unit
 

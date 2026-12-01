@@ -334,7 +334,7 @@ public sealed unsafe class PasswordProvider2 : ComObjectBase
 
             if (password is not null)
             {
-                *password = defined ? BStr.Allocate(new string(instance._password!)) : 0;
+                *password = defined ? BStr.Allocate(instance._password!) : 0;
             }
 
             return Hresult.S_OK;

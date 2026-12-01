@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Runtime.InteropServices;
 using Microsoft.Extensions.Options;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Formats;
@@ -25,14 +27,21 @@ public sealed class SevenZipBackend : IArchiveProvider, IDisposable
 {
     private readonly IArchiveProvider _inner;
 
-    public SevenZipBackend(IFormatDetector detector, IOptions<SevenZipBackendOptions> options)
-        : this(detector, options?.Value.LibraryPath)
+    public SevenZipBackend(
+        IFormatDetector detector,
+        IResourceGuard resourceGuard,
+        IOptions<SevenZipBackendOptions> options)
+        : this(detector, options?.Value.LibraryPath, resourceGuard)
     {
     }
 
-    public SevenZipBackend(IFormatDetector detector, string? configuredLibraryPath)
+    public SevenZipBackend(
+        IFormatDetector detector,
+        string? configuredLibraryPath,
+        IResourceGuard resourceGuard)
     {
         ArgumentNullException.ThrowIfNull(detector);
+        ArgumentNullException.ThrowIfNull(resourceGuard);
 
         var located = SevenZipLibraryLocator.Locate(configuredLibraryPath);
         if (located is null)
@@ -41,11 +50,17 @@ public sealed class SevenZipBackend : IArchiveProvider, IDisposable
             return;
         }
 
-        SevenZipLibraryLocator.HardenSearchPath();
+        if (located.Origin == NativeLibraryOrigin.Application)
+        {
+            IntegrityWarning = SevenZipLibraryIntegrityVerifier.Verify(
+                located.Path,
+                Path.Combine(AppContext.BaseDirectory, "native-manifest.json"),
+                RuntimeInformation.ProcessArchitecture);
+        }
 
         try
         {
-            _inner = new SevenZipArchiveProvider(new Interop.SevenZipLibrary(located.Path), detector);
+            _inner = new SevenZipArchiveProvider(new Interop.SevenZipLibrary(located.Path), detector, resourceGuard);
             LibraryPath = located.Path;
             Origin = located.Origin;
         }
@@ -64,6 +79,9 @@ public sealed class SevenZipBackend : IArchiveProvider, IDisposable
     public bool IsAvailable => _inner is SevenZipArchiveProvider;
 
     public string? LibraryPath { get; }
+
+    /// <summary>A visible diagnostic when the application-local library does not match its manifest.</summary>
+    public string? IntegrityWarning { get; }
 
     public NativeLibraryOrigin Origin { get; } = NativeLibraryOrigin.None;
 

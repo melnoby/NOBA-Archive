@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "binaries": [
+    {
+      "name": "7-Zip",
+      "file": "native/x64/7z.dll",
+      "architecture": "x64",
+      "version": "26.05",
+      "released": "2026-10-21",
+      "sha256": "78BF6B668D75801E3AA180B4CCB16E6D8395FBA80DEC8A065055BB6F8DFABB82",
+      "source": "https://github.com/ip7z/7zip/releases/download/26.05/7z2605-x64.exe",
+      "release": "https://github.com/ip7z/7zip/releases/tag/26.05",
+      "license": "LGPL-2.1-or-later; BSD-2-Clause; BSD-3-Clause; unRAR restriction",
+      "licenseFile": "native/LICENSE-7zip.txt"
+    },
+    {
+      "name": "7-Zip",
+      "file": "native/arm64/7z.dll",
+      "architecture": "arm64",
+      "version": "26.05",
+      "released": "2026-10-21",
+      "sha256": "311D0A45182401E10C71A12B33A5C4A7171F6A8C1D67EEEC9EF5DC2A5C962FE8",
+      "source": "https://github.com/ip7z/7zip/releases/download/26.05/7z2605-arm64.exe",
+      "release": "https://github.com/ip7z/7zip/releases/tag/26.05",
+      "license": "LGPL-2.1-or-later; BSD-2-Clause; BSD-3-Clause; unRAR restriction",
+      "licenseFile": "native/LICENSE-7zip.txt"
+    }
+  ]
+}

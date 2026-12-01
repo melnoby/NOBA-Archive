@@ -120,9 +120,11 @@ public sealed class NotificationThreadTests
     {
         public IReadOnlyList<ArchiveFormat> AvailableFormats => [ArchiveFormat.SevenZip];
 
+        public string? NativeLibraryWarning => null;
+
         public ArchiveCapabilities CapabilitiesFor(ArchiveFormat format) => ArchiveCapabilities.ReadOnlySet;
 
-        public async ValueTask<ListOutcome> ListAsync(string archivePath, CancellationToken cancellationToken)
+        public async ValueTask<ListOutcome> ListAsync(string archivePath, int? legacyNameCodePage, CancellationToken cancellationToken)
         {
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             return new ListOutcome(
@@ -130,6 +132,28 @@ public sealed class NotificationThreadTests
                 new ArchiveStatistics(),
                 [FakeWorkspace.File("readme.txt")]);
         }
+
+        public async Task<BrowseDirectoryOutcome> BrowseDirectoryAsync(BrowseDirectoryRequest request, CancellationToken cancellationToken)
+        {
+            await Task.Delay(20, cancellationToken).ConfigureAwait(false);
+            var entry = FakeWorkspace.File("readme.txt");
+            return new BrowseDirectoryOutcome(ArchiveFormat.SevenZip, new ArchiveStatistics(),
+                [new BrowseDirectoryItem("readme.txt", "readme.txt", false, entry, entry.UncompressedSize, 1, false)]);
+        }
+
+        public Task<IReadOnlyList<string>> ResolveSelectedPathsAsync(
+            BrowseDirectoryRequest request,
+            IReadOnlyList<BrowseSelectionPath> selectedPaths,
+            CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<string>>(selectedPaths.Select(static selection => selection.Path).ToArray());
+
+        public ValueTask CloseBrowseSessionAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+        public Task<ArchiveComparisonOutcome> CompareAsync(string leftArchivePath, string rightArchivePath, CancellationToken cancellationToken) =>
+            Task.FromResult(new ArchiveComparisonOutcome(leftArchivePath, rightArchivePath, []));
+
+        public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
+            Task.FromResult(new SearchOutcome(ArchiveFormat.SevenZip, new ArchiveStatistics(), [], 0));
 
         private readonly OperationIdFactory _ids = new(new StepClock());
 
@@ -149,6 +173,9 @@ public sealed class NotificationThreadTests
             await Task.Delay(20, cancellationToken).ConfigureAwait(false);
             return new ExtractOutcome { Format = ArchiveFormat.SevenZip };
         }
+
+        public Task<string?> PreviewAsync(string archivePath, string entryPath, CancellationToken cancellationToken) =>
+            Task.FromResult<string?>(null);
 
         public bool TryPause(OperationId id) => false;
 

@@ -48,6 +48,6 @@ condition was met across every hard case:
      time, and the session-scoped cache is what stops the user being prompted twice per operation.
   4. **Do not hard-code UTF-16 string marshalling.** `OLECHAR` is `wchar_t`: 2 bytes on Windows, 4 on
      Linux, and the Linux slots carry widened UTF-16 code units rather than code points.
-- Still to verify on Windows against `7z.dll` 26.02: string marshalling above all, plus the handler
+- Still to verify on Windows against the shipped `7z.dll` 26.05: string marshalling above all, plus the handler
   list. Everything else transfers, because it is the same source compiled for both platforms.
 - Creation (`IOutArchive`) was not exercised; that is a separate, smaller Phase 3 spike.

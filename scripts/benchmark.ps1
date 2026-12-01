@@ -60,15 +60,50 @@ if ($counts.Count -eq 0) {
     exit 1
 }
 
+function ConvertTo-WindowsProcessArgument {
+    param([AllowEmptyString()][string] $Value)
+    # Quote according to the Windows command-line convention used by .NET executables.
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('"')
+    $slashes = 0
+    foreach ($character in $Value.ToCharArray()) {
+        if ($character -eq [char]92) { $slashes++; continue }
+        if ($character -eq [char]34) {
+            [void]$builder.Append(('' + [char]92) * (2 * $slashes + 1))
+            [void]$builder.Append([char]34)
+            $slashes = 0
+            continue
+        }
+        if ($slashes -gt 0) { [void]$builder.Append(('' + [char]92) * $slashes); $slashes = 0 }
+        [void]$builder.Append($character)
+    }
+    if ($slashes -gt 0) { [void]$builder.Append(('' + [char]92) * (2 * $slashes)) }
+    [void]$builder.Append('"')
+    return $builder.ToString()
+}
+
 function Invoke-Native {
     param([Parameter(Mandatory)][string] $FilePath, [string[]] $ArgumentList = @())
-    $previous = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
+    $start = New-Object Diagnostics.ProcessStartInfo
+    $start.FileName = $FilePath
+    $start.Arguments = (($ArgumentList | ForEach-Object { ConvertTo-WindowsProcessArgument -Value $_ }) -join ' ')
+    $start.UseShellExecute = $false
+    $start.CreateNoWindow = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $process = New-Object Diagnostics.Process
+    $process.StartInfo = $start
     try {
-        $output = & $FilePath @ArgumentList 2>$null
-        return [pscustomobject]@{ Output = @($output); ExitCode = $LASTEXITCODE }
+        if (-not $process.Start()) { throw "Could not start '$FilePath'." }
+        # Drain both pipes without materializing output as PowerShell objects or .NET strings.
+        $stdout = $process.StandardOutput.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $stderr = $process.StandardError.BaseStream.CopyToAsync([IO.Stream]::Null)
+        $process.WaitForExit()
+        [void]$stdout.GetAwaiter().GetResult()
+        [void]$stderr.GetAwaiter().GetResult()
+        return [pscustomobject]@{ ExitCode = $process.ExitCode }
     } finally {
-        $ErrorActionPreference = $previous
+        $process.Dispose()
     }
 }
 
@@ -130,10 +165,13 @@ foreach ($count in $counts) {
     $source = Join-Path $WorkRoot "src-$count"
     New-Item -ItemType Directory -Path $source -Force | Out-Null
 
-    # Compressible but not trivially so, and identical across runs.
-    $payload = ([char[]](1..$EntryBytes | ForEach-Object { [char](65 + ($_ % 26)) })) -join ''
+    # Deterministic, varied binary payload. Distinct per file and safely below
+    # ResourceGuard's archive-bomb ratio threshold, including in solid archives.
     for ($i = 0; $i -lt $count; $i++) {
-        Set-Content -Path (Join-Path $source "file-$i.txt") -Value $payload -NoNewline -Encoding UTF8
+        $random = New-Object System.Random (7919 + $i)
+        $payloadBytes = New-Object byte[] $EntryBytes
+        $random.NextBytes($payloadBytes)
+        [IO.File]::WriteAllBytes((Join-Path $source "file-$i.bin"), $payloadBytes)
     }
 
     foreach ($shape in @('nonsolid', 'solid')) {

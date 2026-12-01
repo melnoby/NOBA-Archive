@@ -124,41 +124,46 @@ internal sealed class SevenZipBuilder : IArchiveBuilder
         var revealed = _password is null ? null : Reveal(_password);
         Exception? failure = null;
 
-        await Task.Run(
-            () =>
-            {
-                using var archive = new OutArchive(
-                    _library.CreateObject(Iid.Handler(SevenZipArchiveProvider.SevenZipFormatIdValue), Iid.IOutArchive));
-
-                var hr = archive.SetProperties(BuildProperties());
-                if (hr != Hresult.S_OK)
-                {
-                    failure = new ArchiveOperationException(ArchiveError.Create(
-                        ArchiveErrorCode.InvalidConfiguration,
-                        $"The 7Z handler rejected the compression settings (0x{hr:X8})."));
-                    return;
-                }
-
-                using var output = new OutStreamWrapper(_output);
-                using var callback = new UpdateCallback(_items, revealed, cancellationToken);
-
-                hr = archive.UpdateItems(output, (uint)_items.Count, callback);
-
-                // The callback's own failure comes first: it is the specific one, and an HRESULT is
-                // usually just its echo.
-                failure = callback.Failure;
-                if (failure is null && hr != Hresult.S_OK)
-                {
-                    failure = new ArchiveOperationException(ArchiveError.Create(
-                        ArchiveErrorCode.BackendFailure,
-                        $"The archive could not be written (0x{hr:X8})."));
-                }
-            },
-            cancellationToken).ConfigureAwait(false);
-
-        if (revealed is not null)
+        try
         {
-            Array.Clear(revealed);
+            await Task.Run(
+                () =>
+                {
+                    using var archive = new OutArchive(
+                        _library.CreateObject(Iid.Handler(SevenZipArchiveProvider.SevenZipFormatIdValue), Iid.IOutArchive));
+
+                    var hr = archive.SetProperties(BuildProperties());
+                    if (hr != Hresult.S_OK)
+                    {
+                        failure = new ArchiveOperationException(ArchiveError.Create(
+                            ArchiveErrorCode.InvalidConfiguration,
+                            $"The 7Z handler rejected the compression settings (0x{hr:X8})."));
+                        return;
+                    }
+
+                    using var output = new OutStreamWrapper(_output);
+                    using var callback = new UpdateCallback(_items, revealed, cancellationToken);
+
+                    hr = archive.UpdateItems(output, (uint)_items.Count, callback);
+
+                    // The callback's own failure comes first: it is the specific one, and an HRESULT is
+                    // usually just its echo.
+                    failure = callback.Failure;
+                    if (failure is null && hr != Hresult.S_OK)
+                    {
+                        failure = new ArchiveOperationException(ArchiveError.Create(
+                            ArchiveErrorCode.BackendFailure,
+                            $"The archive could not be written (0x{hr:X8})."));
+                    }
+                },
+                cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            if (revealed is not null)
+            {
+                Array.Clear(revealed);
+            }
         }
 
         if (failure is not null)
@@ -197,8 +202,9 @@ internal sealed class SevenZipBuilder : IArchiveBuilder
 
         if (_options.DictionarySize is { } dictionary)
         {
+            var propertyName = _options.Method == CompressionMethod.Ppmd ? "mem" : "d";
             properties.Add(SevenZipProperty.Text(
-                "d",
+                propertyName,
                 string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{dictionary.Bytes / 1024}k")));
         }
 
@@ -229,8 +235,13 @@ internal sealed class SevenZipBuilder : IArchiveBuilder
             $"7Z cannot be written with the {method} method.")),
     };
 
-    private static char[] Reveal(Password password) =>
-        password.Use(static bytes => System.Text.Encoding.UTF8.GetChars(bytes.ToArray()));
+    private static char[] Reveal(Password password) => password.Use(static bytes =>
+    {
+        var utf8 = bytes.Span;
+        var characters = new char[System.Text.Encoding.UTF8.GetCharCount(utf8)];
+        System.Text.Encoding.UTF8.GetChars(utf8, characters);
+        return characters;
+    });
 
     public ValueTask DisposeAsync()
     {

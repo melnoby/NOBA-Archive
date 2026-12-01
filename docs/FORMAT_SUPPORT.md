@@ -13,7 +13,7 @@
 |---|---|---|---|---|
 | `System.IO.Compression` (BCL) | managed | MIT (.NET) | Microsoft, LTS | **Selected** — ZIP baseline: Deflate, Zip64, streaming, zero deps |
 | **SharpCompress** 0.50.x | managed | **MIT** | Active; targets net10.0 among others | **Selected** — TAR/GZIP/BZIP2/XZ/LZip/Zstd, ZIP **read** of AES+ZipCrypto (it does not *write* encrypted ZIP), RAR read fallback |
-| **7-Zip `7z.dll`** 26.02 (2026-06-25) | native | **LGPL 2.1+**, with BSD-2/BSD-3 parts and the unRAR restriction on the RAR handler | Active, upstream `ip7z/7zip` | **Selected** — 7Z create/extract, RAR/other extraction, solid, filename encryption |
+| **7-Zip `7z.dll`** 26.05 (2026-10-21), x64 and ARM64 | native | **LGPL 2.1+**, with BSD-2/BSD-3 parts and the unRAR restriction on the RAR handler | Active, upstream `ip7z/7zip` | **Selected** — 7Z create/extract, RAR/other extraction, solid, filename encryption |
 | **SharpSevenZip** 2.0.109 (2026-07-10) | managed wrapper over `7z.dll` | **LGPL-3.0-or-later** | Active (JeremyAnsel fork of SevenZipSharp) | **Conditionally selected** — see §5 |
 | `squid-box/SevenZipSharp` | managed wrapper | LGPL | Less active than the fork above | Rejected — superseded |
 | RARLAB `UnRAR.dll` | native | RARLAB unRAR licence | Vendor-maintained | **Deferred** — 7z.dll already covers RAR read; a second native dep is not justified for 1.0 |
@@ -68,7 +68,7 @@ Notes — these corrections matter, because getting them wrong would ship a lie 
 - The read-only tier on Windows is: APFS, APM, Ar, Arj, Base64, Cab, Chm, COFF, Compound, Cpio, CramFS,
   Dmg, ELF, Ext, FAT, FLV, GPT, HFS, Hxs, IHex, Iso, LP, Lzh, lzma, lzma86, MachO, MBR, MsLZ, Mub, Nsis,
   NTFS, PE, Ppmd, QCOW, Rar, Rar5, Rpm, Sparse, Split, SquashFS, SWF, SWFc, TE, Udf, UEFIc, UEFIf, VDI,
-  VHD, VHDX, VMDK, Xar, Z, **zstd**. Re-confirm against the exact `7z.dll` 26.02 that ships, because the
+  VHD, VHDX, VMDK, Xar, Z, **zstd**. Re-confirm against the exact `7z.dll` 26.05 that ships, because the
   handler set does change between versions — which is why it is read from the binary rather than from
   memory. A format still appears in the UI only after a passing integration test (rule 49).
   See [SPIKE_7Z_INTEROP.md](SPIKE_7Z_INTEROP.md).
@@ -128,7 +128,7 @@ Compliance plan — all of these are conditions of the design, not afterthoughts
 
 1. **Dynamic linking only.** `7z.dll` is loaded at runtime from the install directory. It is never
    statically linked, never ILMerged, never embedded, and never trimmed into the app.
-2. **User replaceability.** The DLL sits in `<InstallDir>\native\x64\7z.dll` as a plain, replaceable file,
+2. **User replaceability.** The architecture-matched DLL sits in the install payload as a plain, replaceable file,
    and its path is overridable in Advanced settings. This satisfies the LGPL's relinking requirement.
 3. **Source availability.** The exact upstream source archive for the shipped `7z.dll` build is retained
    and offered; the About dialog links to it, and `installer/` records the version and hash.
@@ -160,17 +160,17 @@ through our writer. Decision recorded in `adr/ADR-0003-sevenzip-interop.md` at t
 
 | Hazard | Formats | Test |
 |---|---|---|
-| Path traversal via `..\` | all | `SEC-001` |
-| Absolute / drive-rooted / UNC entry paths | ZIP, TAR, 7Z | `SEC-002` |
-| NTFS alternate data stream in the entry name (`file.txt:evil.ps1`) | RAR, ZIP | `SEC-003` (mirrors CVE-2025-8088) |
-| Symlink / junction entry pointing outside the destination | 7Z, TAR, RAR | `SEC-004` (mirrors CVE-2025-11001/55188) |
-| Symlink created early, then written *through* by a later entry | 7Z, TAR | `SEC-005` |
-| Reserved device names (`CON`, `LPT1`, trailing dot/space) | all | `SEC-006` |
-| RTL-override characters spoofing the extension | all | `SEC-007` (mirrors CVE-2023-38831 class) |
-| Decompression bomb (ratio / expanded size / entry count) | ZIP, 7Z, GZIP | `SEC-008` |
-| Zip quine / recursive archive | ZIP | `SEC-009` |
-| Mismatched local vs central directory headers | ZIP | `SEC-010` |
-| Huge declared dictionary → memory exhaustion | 7Z, XZ | `SEC-011` |
+| Path traversal via `..\` | all | `PathPolicyTests.Blocks_traversal`; hostile-entry integration cases |
+| Absolute / drive-rooted / UNC entry paths | ZIP, TAR, 7Z | `PathPolicyTests.Blocks_rooted_unc_and_device_paths`; hostile-entry integration cases |
+| NTFS alternate data stream in the entry name (`file.txt:evil.ps1`) | RAR, ZIP | `PathPolicyTests.Blocks_alternate_data_stream_names`; MOTW/ADS integration case (mirrors CVE-2025-8088) |
+| Symlink / junction entry pointing outside the destination | 7Z, TAR, RAR | `HostileArchiveTests.When_inside_destination_policy_still_refuses_unimplemented_links_instead_of_writing_plain_files`; all archive links fail closed |
+| Pre-existing symlink in the destination chain | all | `HostileArchiveTests.A_planted_link_in_the_destination_chain_is_refused` |
+| Reserved device names (`CON`, `LPT1`, trailing dot/space) | all | `PathPolicyTests.Sanitizes_reserved_device_names_instead_of_blocking_them` |
+| RTL-override characters spoofing the extension | all | `Presentation.Tests.BidiTests`; hostile-name integration case (mirrors CVE-2023-38831 class) |
+| Decompression bomb (ratio / expanded size / entry count) | ZIP, 7Z, GZIP | `ResourceGuardTests` and streaming/aggregate cases in `HostileArchiveTests`; fail closed |
+| Zip quine / recursive archive | ZIP | No recursive auto-open feature exists; nested-depth helper has no production caller (L43) |
+| Mismatched local vs central directory headers | ZIP | NOT VERIFIED: corruption/truncation tests do not prove this specific mismatch is rejected |
+| Huge declared dictionary → memory exhaustion | 7Z, XZ | NOT VERIFIED: current interop does not expose dictionary size before allocation and `CheckMemoryBudget` has no production caller (L43) |
 | Non-UTF-8 legacy encodings, Arabic filenames | ZIP | `INT-020` |
 | `>4 GiB` member, `>65535` entries (Zip64 triggers) | ZIP | `INT-030` |
 | Multi-volume with a missing part | 7Z, RAR | `INT-040` |

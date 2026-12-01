@@ -1,6 +1,7 @@
 using System.ComponentModel;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using NOBA.Archive.Presentation.Design;
 using NOBA.Archive.Presentation.ViewModels;
 
 namespace NOBA.Archive.App.Views;
@@ -25,6 +26,7 @@ public sealed partial class OperationsPage : UserControl
     private readonly Dictionary<string, OperationRow> _rows = new(StringComparer.Ordinal);
     private ShellViewModel? _shell;
     private int _renderQueued;
+    private ThemeMode _theme = ThemeMode.Dark;
 
     public OperationsPage() => InitializeComponent();
 
@@ -72,6 +74,12 @@ public sealed partial class OperationsPage : UserControl
         Render();
     }
 
+    public void ApplyTheme(ThemeMode theme)
+    {
+        _theme = theme;
+        Render();
+    }
+
     /// <summary>
     /// Refreshes the list, creating a card only for an operation that has not got one.
     /// </summary>
@@ -108,7 +116,7 @@ public sealed partial class OperationsPage : UserControl
 
         foreach (var operation in all)
         {
-            Row(operation).Update(text);
+            Row(operation).Update(text, _theme);
         }
 
         if (!reordered)
@@ -127,7 +135,7 @@ public sealed partial class OperationsPage : UserControl
     {
         if (!_rows.TryGetValue(operation.Id.Value, out var row))
         {
-            row = new OperationRow(operation, Model!);
+            row = new OperationRow(operation, Model!, _theme);
             _rows[operation.Id.Value] = row;
         }
 

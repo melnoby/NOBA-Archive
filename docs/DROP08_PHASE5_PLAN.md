@@ -1,6 +1,6 @@
 # DROP 08 Phase 5 — Modern context menu (`IExplorerCommand`) — CONTRACT AND PLAN
 
-**Status: PLAN ONLY. No product code written. Nothing verified on Windows.**
+**Status updated 2026-11-22: B1 Windows G.1 is measured and its cold-start warmup is implemented; the product payload now bundles its .NET runtime.** A non-blocking cold `GetState` queues CLR/engine/real-menu warmup on a background worker and returns `E_PENDING`; the native DLL remains loaded until that worker exits. Windows G.1 measured 221–249 ms to a ready bridge and 0.90–2.81 ms for the first user-visible menu after warmup. The latest x64 Windows Release validation passed 1,050 tests across 12 suites, with zero failures, errors or skips; all 18 phases passed and the WinUI build had zero warnings/errors. It used SDK 10.0.404 / .NET runtime 10.0.15; transcript: `artifacts/r13-windows-validation-20261122-203203.txt`. A native smoke probe also loaded the payload-local hostfxr and shared runtime, warmed ShellBridge, and queried the real menu builder successfully. Current payload and DEV-signed sparse package build and signature checks pass; package version 0.5.1.0 was also built and signature-verified, but no package was registered or installed. Modern-menu activation remains **OPEN — BLOCKED BY ENVIRONMENT**: Windows AppX policy `AllowAllTrustedApps = 0` blocks registration. No policy was changed. E2 acceptance criteria and live Explorer acceptance remain outstanding; see the 2026-11-22.2 audit update at the end of `DROP08_REAUDIT.md`.
 
 Authorised 2026-08-28. ADR-0006 unamended. DROP 09 not started.
 
@@ -406,7 +406,7 @@ weakened** — surface B still exists and is still tested.
 | R3 | A crash in the adapter is a crash in `dllhost.exe` | Surrogate keeps it out of Explorer; every COM entry point wrapped, failures return `HRESULT` |
 | R4 | Both surfaces registered → NOBA twice (OPEN-5) | G.8; registration must know which surface is live |
 | R5 | **I cannot compile or test C++ or COM here** | The bridge is managed and testable; C++ is thin; `SHELL-064` compares the new surface to a proven model |
-| R6 | `hostfxr` cannot find a runtime on a machine without .NET | Detected at load; adapter reports unavailable rather than half-working |
+| R6 | `hostfxr` cannot find the bundled runtime or the runtime files are incomplete | Payload build and registration preflight validate the app-local hostfxr/shared framework; a native smoke loads the real bridge and query path |
 | R7 | A disabled entry may not be able to explain itself | G.5; decision deferred, not guessed |
 
 ### I.2 Non-goals for Phase 5
@@ -460,8 +460,11 @@ adapter is doing something it should not be**, and that is a signal to stop rath
 
 ## L. Installation, elevation, and the security boundary
 
-**Added 2026-08-28 by explicit requirement. This section is architecture, not implementation — no
-installer, no manifest and no certificate script has been written.**
+**Added 2026-08-28 by explicit requirement. The statements below about files not existing record the
+state when this section was written; the current inventory is in the status note at the top of this
+document and in `docs/SHELL_INTEGRATION.md`. As of 2026-10-29, the generated sparse manifest, native
+adapter, development certificate and registration scripts exist. The WiX installer and production
+certificate are still absent, and deployment is blocked by this machine's sideloading policy.**
 
 *(Placed before §K deliberately: §K is the plan's closing ask and stays last. The lettering is out of
 order because this section was added after the plan was written, not because a section is missing.)*
@@ -503,9 +506,9 @@ pretend otherwise.
 
 The elevated installer performs, in order:
 
-1. lay down `NOBA.Archive.App.exe`, `noba-ar.exe`, `native\x64\7z.dll` and
+1. lay down `NOBA.Archive.App.exe`, `noba-ar.exe`, the architecture-matched `7z.dll` and
    `NOBA.Archive.ShellAdapter.dll` in the install directory;
-2. write `HKLM\SOFTWARE\NOBA\Archive\InstallPath`; add to `PATH` (opt-out per ADR-0006);
+2. write `HKLM\SOFTWARE\NOBA\Archive\InstallPath`; offer machine `PATH` opt-in, off by default, per ADR-0009;
 3. **stage** the sparse package with `-ExternalLocation` pointing at the install directory;
 4. **provision** it online, so every user of the machine gets the registration at next sign-in.
 
@@ -568,12 +571,12 @@ the managed bridge, and the generated `AppxManifest.xml`: none of the five strin
 the generated manifest contains no `RunAs` attribute. The build fails if one appears, in the same way
 `SHELL-063` fails on a format name.
 
-**A finding from reading the current tree, recorded rather than fixed.**
-`src/NOBA.Archive.App/app.manifest` declares `dpiAwareness`, `longPathAware` and `supportedOS` but
-**no `requestedExecutionLevel` at all**, and `NOBA.Archive.Cli` has **no manifest**. An absent
-declaration leaves the process subject to Windows' installer-detection heuristics rather than an
-explicit `asInvoker`. Under this requirement both should state `asInvoker` explicitly. **Not changed
-here** — it is implementation, and this section is a plan update.
+**Closed in the V4 follow-up `2026-10-29-v4-elevation-boundary`.**
+`src/NOBA.Archive.App/app.manifest` and `src/NOBA.Archive.Cli/app.manifest` now explicitly request
+`asInvoker` with `uiAccess=false`; both project files embed their manifest. The Architecture suite
+checks the requested execution level and the project embedding property. This closes the manifest
+configuration part of the finding; the wider `SHELL-085` source rule and the live Explorer activation
+gate remain separate checks.
 
 `ShellLaunchPlan` is already the right shape for this: it carries an executable and an argument
 array, and **no elevation flag**. The requirement is that it never gains one. That is a property of
@@ -702,17 +705,18 @@ not accept N processes → N archives. **The multi-selection solution remains `I
 |---|---|---|
 | `installer/NOBA.Archive.Installer.wixproj` | new | WiX MSI (ADR-0006, WixToolset.Sdk pinned at Phase 9) |
 | `installer/Product.wxs` | new | per-machine layout, `HKLM` install record, `PATH`, the elevated custom actions |
-| `installer/RegisterPackage.ps1` | new | stage + provision; **never plain `Add-AppxPackage`** (L.2) |
-| `installer/UnregisterPackage.ps1` | new | deprovision **and** per-user removal (L.5) |
+| `installer/RegisterPackage.ps1` | **done** | checks both sideloading locations, fails closed when blocked, then stages with the external location and provisions; never plain `Add-AppxPackage` (L.2) |
+| `installer/UnregisterPackage.ps1` | **done** | removes provisioning and existing registrations for all users (L.5) |
 | `packaging/AppxManifest.xml` | new, **generated** | sparse manifest; generated from `ShellRegistration` constants per `SHELL-065`; carries no `RunAs` |
 | `scripts/dev-certificate.ps1` | new | DEV-ONLY cert; `CurrentUser` for gating, `LocalMachine` for per-machine (L.6) |
 | `scripts/modern-menu-register.ps1` | new | pack → sign → register, gating path |
 | `scripts/modern-menu-gate.ps1` | new | the Phase 5 Windows gate (§G) |
-| `src/NOBA.Archive.App/app.manifest` | **modify** | add explicit `asInvoker` |
-| `src/NOBA.Archive.Cli/app.manifest` | new | `asInvoker` |
+| `src/NOBA.Archive.App/app.manifest` | **done** | explicit `asInvoker`; Architecture test checks it |
+| `src/NOBA.Archive.Cli/app.manifest` | **done** | explicit `asInvoker`; embedded by the CLI project and checked |
 | `src/NOBA.Archive.ShellAdapter/NOBA.Archive.ShellAdapter.rc` | new | adapter resources; no elevation request |
-| `tests/NOBA.Archive.Architecture.Tests/ElevationBoundaryTests.cs` | new | **`SHELL-085`** |
-| `tests/NOBA.Archive.Architecture.Tests/InstallerTests.cs` | new | **`SHELL-086`** |
+| `tests/NOBA.Archive.Architecture.Tests/ElevationBoundaryTests.cs` | **done** | checks both executables' manifest and embedding configuration; broader `SHELL-085` remains |
+| `tests/NOBA.Archive.Architecture.Tests/InstallerTests.cs` | new | final MSI and uninstall residue gate **`SHELL-086`** |
+| `tests/NOBA.Archive.Architecture.Tests/InstallerPackageLifecycleTests.cs` | **done** | verifies policy gate, stage-before-provision order and all-user removal contract |
 
 **Still not touched by any of it:** `ShellMenuBuilder` · `ShellInvocations` · `ShellLauncher` ·
 `ArchiveActionRequest` · `ShellSelection` · `FormatCapabilityReport` · `ShellCommandLine` ·
@@ -827,4 +831,8 @@ Four consequences, each of which is a way of getting this wrong:
 3. **Confirm `SHELL-082` and `SHELL-083`** as new ids after `SHELL-078b`.
 4. **Confirm the disabled-entry question (§E.2)** is deferred to G.5 rather than decided now.
 
-**STOPPING HERE.** No product code. ADR-0006 unamended. DROP 09 not started.
+**Historical gate note:** this plan originally stopped before product implementation. Product code was
+subsequently added under the later explicit instruction to continue toward product completion. The
+E2 feasibility boundary remains binding: do not modify sideloading policy, and do not mark the modern
+Explorer surface complete without its package activation and isolation evidence. ADR-0006 remains
+unamended.

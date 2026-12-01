@@ -439,14 +439,14 @@ points, not stretch goals.
 
 ### 8.4 Temp workspace
 
-`ITempWorkspace` allocates `%LOCALAPPDATA%\NOBA Archive\tmp\<OperationId>\` with an ACL limited to the
-current user, stamps it with the owning process's PID, and deletes it deterministically.
+`ITempWorkspace` allocates `%LOCALAPPDATA%\NOBA Archive\tmp\p<PID>-<OperationId>\` with an ACL limited
+to the current user, stamps it with the owning process's PID, and deletes it deterministically. The PID
+in the directory name separates operation sequences from different processes and lets the sweeper
+recognise a live workspace even during the short interval before `.noba-owner` is written.
 `ITempWorkspaceFactory.SweepOrphans()` removes directories whose owning process no longer exists — real
-and unit-tested (`TempWorkspaceTests.cs`), but **this is a DROP 12 correction**: for most of this
-project's life nothing ever called it from a real startup path, despite this section claiming "on
-startup" as if it did. The CLI's `CreateHostServices` now calls it on every invocation (its equivalent
-of "on startup" under a one-command-per-process model); the WinUI app does not yet, which is an open
-gap, not a claim — see `PRODUCT_PLAN.md`'s DROP 12 Remaining column.
+and unit-tested (`TempWorkspaceTests.cs`). The CLI's `CreateHostServices` calls it on every invocation
+(its equivalent of "on startup" under a one-command-per-process model); WinUI schedules it on a worker
+thread after first activation so first paint is not delayed.
 
 `ArchivePublisher` (create/update's staging file beside the destination) gained the identical sweep in
 the same drop: its staging file name now carries the PID that created it
@@ -483,7 +483,7 @@ to every log scope, surfaced in the Operation Center, and printed in error dialo
 Operation: EX-20260819-000142
 Type:      Extraction
 Archive:   backup.7z
-Provider:  sevenzip-native (7z.dll 26.02)
+Provider:  sevenzip-native (7z.dll 26.05; Windows x64 and ARM64)
 Status:    Failed
 Reason:    Insufficient disk space (required 18.4 GB, available 7.2 GB)
 ```
@@ -605,7 +605,7 @@ Details and the servicing-status table: [adr/ADR-0010](adr/ADR-0010-minimum-os.m
 ## 17. The CLI is a host, not a second product
 
 `noba-ar.exe` ships **in the standard installer**, next to the desktop application and
-`native\x64\7z.dll`. A host locates it through an explicit contract — `HKLM\SOFTWARE\NOBA\Archive`
+the architecture-matched vendored `7z.dll`. A host locates it through an explicit contract — `HKLM\SOFTWARE\NOBA\Archive`
 with `InstallPath`, `CliPath`, and `Version` — defined once in
 `NOBA.Archive.Engine.InstallationContract`.
 

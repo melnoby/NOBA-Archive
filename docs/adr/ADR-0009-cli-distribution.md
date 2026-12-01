@@ -16,7 +16,7 @@ only one of the two.
 ## Decision
 
 1. **`noba-ar.exe` is part of the standard NOBA Archive installer**, installed alongside the desktop
-   application and the native archive dependencies (`native\x64\7z.dll`). It is not an optional
+   application and the architecture-matched native archive dependency (`7z.dll`). It is not an optional
    component, not a separate download, and not a NobaOS-side build.
 2. **It is a thin CLI host over the exact same engine.** `NOBA.Archive.Cli` contains argument parsing,
    output shaping (`--json` / human text), exit-code mapping, and non-interactive implementations of

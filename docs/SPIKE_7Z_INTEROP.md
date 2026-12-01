@@ -201,7 +201,7 @@ PE, Ppmd, QCOW, Rar, Rar5, Rpm, Sparse, Split, SquashFS, SWF, SWFc, TE, Udf, UEF
 VHDX, VMDK, Xar, Z, **zstd**.
 
 (Measured against the 7-Zip build installed on the development machine; re-confirm against the exact
-`7z.dll` 26.02 that ships with the product, since the handler set does change between versions — which
+`7z.dll` 26.05 that ships with the product, since the handler set does change between versions — which
 is the whole point of reading it from the binary instead of from memory.)
 
 ### F6b — `PROPVARIANT` is a different size on Windows, and the mismatch corrupts the stack
@@ -261,7 +261,7 @@ Everything else in this spike transfers directly. **String handling must be re-v
 |---|---|---|
 | ~~Only run on Linux~~ | **Resolved.** Now run on Windows against the real `7z.dll`; all 9 scenarios pass | — |
 | ~~String marshalling unverified on Windows~~ | **Resolved.** `OLECHAR = 2` handled, OLE BSTR allocator used, names round-trip exactly | — |
-| The Windows 7-Zip build was whatever is installed on the dev machine, not pinned 26.02 | The interfaces have been stable for years; the handler set has not (F4) | Re-confirm the handler list against the exact shipped `7z.dll` |
+| The Windows 7-Zip build was whatever is installed on the dev machine, not pinned 26.05 | The interfaces have been stable for years; the handler set has not (F4) | Re-confirm the handler list against the exact shipped `7z.dll` |
 | No `IOutArchive` (creation) exercised | The spike's question was about extraction, where the security property lives | Phase 3 spike for creation callbacks |
 | No cancellation, no progress throttling, no multi-volume | Out of scope for the question asked | Phase 3 |
 | Refcounting is simplified — managed side owns lifetime | Sufficient and correct for a spike; 7-Zip only needs coherent counts | Production layer needs full `SafeHandle`-based lifetime |

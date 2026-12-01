@@ -25,6 +25,7 @@ namespace NOBA.Archive.App.Views;
 /// </remarks>
 internal sealed class OperationRow
 {
+    private ThemeMode _theme;
     private readonly TextBlock _verb = new();
     private readonly TextBlock _target = new();
     private readonly TextBlock _stateGlyph = new();
@@ -40,9 +41,10 @@ internal sealed class OperationRow
     private readonly Button _cancel = new();
     private readonly StackPanel _controls = new();
 
-    public OperationRow(OperationViewModel operation, OperationsViewModel operations)
+    public OperationRow(OperationViewModel operation, OperationsViewModel operations, ThemeMode theme)
     {
         Operation = operation;
+        _theme = theme;
 
         Element = new Border
         {
@@ -51,7 +53,7 @@ internal sealed class OperationRow
             BorderThickness = new Thickness(1),
         };
 
-        PaintSurface(Element, "NobaSurfaceRaised", "NobaBorderSubtle");
+        PaintSurface(Element, "surface.raised", "border.subtle", _theme);
 
         var grid = new Grid
         {
@@ -195,9 +197,15 @@ internal sealed class OperationRow
     public Border Element { get; }
 
     /// <summary>Refreshes the card from the operation. No element is created here.</summary>
-    public void Update(LocalizedStrings text)
+    public void Update(LocalizedStrings text, ThemeMode theme)
     {
         ArgumentNullException.ThrowIfNull(text);
+
+        if (_theme != theme)
+        {
+            _theme = theme;
+            PaintSurface(Element, "surface.raised", "border.subtle", _theme);
+        }
 
         _verb.Text = OperationFormatter.VerbOf(Operation, text);
         _target.Text = OperationFormatter.TargetOf(Operation);
@@ -210,11 +218,11 @@ internal sealed class OperationRow
         _stateText.Text = OperationFormatter.StateLabel(Operation.State, text);
 
         var tone = ToneKeyFor(Operation.State);
-        PaintForeground(_stateGlyph, tone);
-        PaintForeground(_stateText, tone);
+        PaintForeground(_stateGlyph, tone, _theme);
+        PaintForeground(_stateText, tone, _theme);
         PaintBackground(_stateChip, Operation.State is OperationState.Failed or OperationState.Cancelled
-            ? "NobaSurfaceSunken"
-            : "NobaAccentSubtle");
+            ? "surface.sunken"
+            : "accent.subtle", _theme);
 
         // Indeterminate is a measurement the engine could not make, not a loading animation.
         // IsRunning covers Cancelling too: the writer is still working while it unwinds, and freezing
@@ -248,12 +256,12 @@ internal sealed class OperationRow
 
     private static string ToneKeyFor(OperationState state) => state switch
     {
-        OperationState.Completed => "NobaStateAllowed",
-        OperationState.Failed => "NobaStateBlocked",
-        OperationState.Cancelled => "NobaTextSecondary",
-        OperationState.Cancelling => "NobaStateWarning",
-        OperationState.Paused => "NobaStateWarning",
-        _ => "NobaAccentDefault",
+        OperationState.Completed => "state.allowed",
+        OperationState.Failed => "state.blocked",
+        OperationState.Cancelled => "text.secondary",
+        OperationState.Cancelling => "state.warning",
+        OperationState.Paused => "state.warning",
+        _ => "accent.default",
     };
 
     private static FontFamily IconFont() =>
@@ -262,35 +270,38 @@ internal sealed class OperationRow
                 ? font
                 : new FontFamily("Segoe Fluent Icons");
 
-    private static void PaintSurface(Border target, string backgroundKey, string borderKey)
+    private static void PaintSurface(Border target, string backgroundKey, string borderKey, ThemeMode theme)
     {
-        var resources = Microsoft.UI.Xaml.Application.Current.Resources;
-        if (resources.TryGetValue(backgroundKey, out var background) && background is Brush fill)
+        var colors = DesignTokens.Colors(theme);
+        if (colors.TryGetValue(backgroundKey, out var background))
         {
-            target.Background = fill;
+            target.Background = Brush(background);
         }
 
-        if (resources.TryGetValue(borderKey, out var border) && border is Brush stroke)
+        if (colors.TryGetValue(borderKey, out var border))
         {
-            target.BorderBrush = stroke;
+            target.BorderBrush = Brush(border);
         }
     }
 
-    private static void PaintBackground(Border target, string key)
+    private static void PaintBackground(Border target, string key, ThemeMode theme)
     {
-        if (Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush)
+        if (DesignTokens.Colors(theme).TryGetValue(key, out var color))
         {
-            target.Background = brush;
+            target.Background = Brush(color);
         }
     }
 
-    private static void PaintForeground(TextBlock target, string key)
+    private static void PaintForeground(TextBlock target, string key, ThemeMode theme)
     {
-        if (Microsoft.UI.Xaml.Application.Current.Resources.TryGetValue(key, out var value) && value is Brush brush)
+        if (DesignTokens.Colors(theme).TryGetValue(key, out var color))
         {
-            target.Foreground = brush;
+            target.Foreground = Brush(color);
         }
     }
+
+    private static SolidColorBrush Brush(TokenColor color) => new(
+        global::Windows.UI.Color.FromArgb(color.A, color.R, color.G, color.B));
 
     private static void Style(FrameworkElement target, string styleKey)
     {

@@ -130,35 +130,4 @@ public static class SevenZipLibraryLocator
             Environment.NewLine,
             Candidates(configuredPath).Select(static c => $"  {c.Origin,-18} {c.Path}"));
 
-    /// <summary>
-    /// Removes the current directory from the native search path. Called once before any backend loads.
-    /// </summary>
-    /// <remarks>
-    /// Belt and braces: every load in this assembly already uses an absolute path, but a dependency of
-    /// <c>7z.dll</c> resolved by the OS loader would not, and that is outside our control.
-    /// </remarks>
-    public static void HardenSearchPath()
-    {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
-        try
-        {
-            SetDefaultDllDirectories(LoadLibrarySearchSystem32 | LoadLibrarySearchUserDirs);
-        }
-        catch (EntryPointNotFoundException)
-        {
-            // Pre-KB2533623 systems. The minimum supported build has it; older ones fail closed to the
-            // default search order rather than to no product.
-        }
-    }
-
-    private const uint LoadLibrarySearchSystem32 = 0x0000_0800;
-    private const uint LoadLibrarySearchUserDirs = 0x0000_0400;
-
-    [DllImport("kernel32.dll", SetLastError = true)]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool SetDefaultDllDirectories(uint directoryFlags);
 }

@@ -6,6 +6,7 @@ using NOBA.Archive.Core.Errors;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Primitives;
 using NOBA.Archive.Presentation.Services;
+using NOBA.Archive.Presentation.ViewModels;
 
 namespace NOBA.Archive.Presentation.Tests;
 
@@ -21,6 +22,7 @@ namespace NOBA.Archive.Presentation.Tests;
 internal sealed class FakeWorkspace : IArchiveWorkspace
 {
     private readonly Dictionary<ArchiveFormat, ArchiveCapabilities> _capabilities;
+    private ListOutcome? _openedListing;
 
     public FakeWorkspace(Dictionary<ArchiveFormat, ArchiveCapabilities>? capabilities = null) =>
         _capabilities = capabilities ?? new Dictionary<ArchiveFormat, ArchiveCapabilities>
@@ -41,6 +43,16 @@ internal sealed class FakeWorkspace : IArchiveWorkspace
 
     public ArchiveOperationException? ListFailure { get; set; }
 
+    public ArchiveOperationException? SearchFailure { get; set; }
+
+    public SearchRequest? LastSearchRequest { get; private set; }
+
+    public TimeSpan SearchDelay { get; set; }
+
+    public int? LastLegacyNameCodePage { get; private set; }
+
+    public string? LastBrowsedDirectory { get; private set; }
+
     public ExtractOutcome? ExtractResult { get; set; }
 
     public IReadOnlyList<string>? LastSelection { get; private set; }
@@ -49,11 +61,14 @@ internal sealed class FakeWorkspace : IArchiveWorkspace
 
     public IReadOnlyList<ArchiveFormat> AvailableFormats => _capabilities.Keys.ToList();
 
+    public string? NativeLibraryWarning => null;
+
     public ArchiveCapabilities CapabilitiesFor(ArchiveFormat format) =>
         _capabilities.TryGetValue(format, out var value) ? value : ArchiveCapabilities.None;
 
-    public ValueTask<ListOutcome> ListAsync(string archivePath, CancellationToken cancellationToken)
+    public ValueTask<ListOutcome> ListAsync(string archivePath, int? legacyNameCodePage, CancellationToken cancellationToken)
     {
+        LastLegacyNameCodePage = legacyNameCodePage;
         if (ListFailure is not null)
         {
             throw ListFailure;
@@ -63,6 +78,98 @@ internal sealed class FakeWorkspace : IArchiveWorkspace
             ArchiveFormat.SevenZip,
             new ArchiveStatistics(),
             []));
+    }
+
+    public Task<BrowseDirectoryOutcome> BrowseDirectoryAsync(BrowseDirectoryRequest request, CancellationToken cancellationToken)
+    {
+        LastBrowsedDirectory = request.DirectoryPath;
+        LastLegacyNameCodePage = request.LegacyNameCodePage;
+        if (ListFailure is not null)
+        {
+            throw ListFailure;
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        var listing = Listing ?? new ListOutcome(ArchiveFormat.SevenZip, new ArchiveStatistics(), []);
+        if (request.DirectoryPath.Length == 0)
+        {
+            _openedListing = listing;
+        }
+
+        var accepted = listing.Entries.Where(static entry => !entry.IsRejected).ToArray();
+        var tree = ArchiveNode.BuildTree(accepted);
+        var folder = Find(tree, request.DirectoryPath) ?? tree;
+        var items = folder.Children.Select(static node => new BrowseDirectoryItem(
+            node.Name, node.Path, node.IsFolder, node.Entry, node.TotalSize, node.FileCount, node.ContainsRejected)).ToList();
+        if (request.DirectoryPath.Length == 0)
+        {
+            items.AddRange(listing.Entries.Where(static entry => entry.IsRejected).Select(static entry =>
+                new BrowseDirectoryItem(entry.DisplayPath, entry.DisplayPath, false, entry,
+                    entry.UncompressedSize, 0, true)));
+        }
+
+        return Task.FromResult(new BrowseDirectoryOutcome(listing.Format, listing.Statistics, items, listing.NameEncoding));
+    }
+
+    public Task<IReadOnlyList<string>> ResolveSelectedPathsAsync(
+        BrowseDirectoryRequest request,
+        IReadOnlyList<BrowseSelectionPath> selectedPaths,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var paths = (_openedListing ?? Listing)?.Entries ?? [];
+        var resolved = paths
+            .Where(static entry => !entry.IsDirectory && entry.Path is not null)
+            .Where(entry => selectedPaths.Any(selected => entry.Path!.Value.Value == selected.Path
+                || selected.IsFolder && entry.Path.Value.Value.StartsWith(selected.Path + "/", StringComparison.Ordinal)))
+            .Select(static entry => entry.Path!.Value.Value)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        return Task.FromResult<IReadOnlyList<string>>(resolved);
+    }
+
+    public ValueTask CloseBrowseSessionAsync(CancellationToken cancellationToken) => ValueTask.CompletedTask;
+
+    private static ArchiveNode? Find(ArchiveNode node, string path)
+    {
+        if (string.Equals(node.Path, path, StringComparison.Ordinal))
+        {
+            return node;
+        }
+
+        foreach (var child in node.Children)
+        {
+            var found = Find(child, path);
+            if (found is not null)
+            {
+                return found;
+            }
+        }
+
+        return null;
+    }
+
+    public Task<ArchiveComparisonOutcome> CompareAsync(string leftArchivePath, string rightArchivePath, CancellationToken cancellationToken) =>
+        Task.FromResult(new ArchiveComparisonOutcome(leftArchivePath, rightArchivePath, []));
+
+    public async Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken)
+    {
+        LastSearchRequest = request;
+        if (SearchDelay > TimeSpan.Zero)
+        {
+            await Task.Delay(SearchDelay, cancellationToken);
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+        if (SearchFailure is not null)
+        {
+            throw SearchFailure;
+        }
+
+        var listing = Listing ?? new ListOutcome(ArchiveFormat.SevenZip, new ArchiveStatistics(), []);
+        var matches = listing.Entries.Where(entry => string.IsNullOrEmpty(request.NameContains)
+            || entry.DisplayPath.Contains(request.NameContains, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return new SearchOutcome(listing.Format, listing.Statistics, matches, listing.Entries.Count);
     }
 
     // ---------- operations ----------
@@ -126,6 +233,9 @@ internal sealed class FakeWorkspace : IArchiveWorkspace
         Transition(id, OperationState.Completed);
         return Task.FromResult<ExtractOutcome?>(ExtractResult ?? new ExtractOutcome { Format = ArchiveFormat.SevenZip });
     }
+
+    public Task<string?> PreviewAsync(string archivePath, string entryPath, CancellationToken cancellationToken) =>
+        Task.FromResult<string?>(null);
 
     public bool TryPause(OperationId id)
     {

@@ -1,12 +1,17 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using NOBA.Archive.Application.Handlers;
 using NOBA.Archive.Application.Operations;
 using NOBA.Archive.Backends.SevenZip;
+using NOBA.Archive.Backends.SevenZip.Interop;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Errors;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Operations;
 using NOBA.Archive.Core.Primitives;
+using NOBA.Archive.Security;
 using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
@@ -21,6 +26,87 @@ namespace NOBA.Archive.Integration.Tests;
 /// </remarks>
 public sealed class SevenZipBackendTests
 {
+    [Theory]
+    [InlineData(CompressionMethod.Lzma2, "LZMA2:26")]
+    [InlineData(CompressionMethod.Lzma, "LZMA:26")]
+    [InlineData(CompressionMethod.Ppmd, "mem26")]
+    public async Task Large_native_decoder_memory_is_refused_before_extract_and_test(
+        CompressionMethod method,
+        string reportedMemory)
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("SZ-dictionary-probe");
+        var source = sandbox.Combine("payload.txt");
+        await using (var output = File.Create(source))
+        {
+            var chunk = new byte[1024 * 1024];
+            for (var i = 0; i < 96; i++)
+            {
+                RandomNumberGenerator.Fill(chunk);
+                await output.WriteAsync(chunk, Xunit.TestContext.Current.CancellationToken);
+            }
+        }
+        var archivePath = sandbox.Combine("dictionary.7z");
+        Assert.True(DictionarySize.TryCreate(64 * 1024 * 1024, out var dictionarySize));
+        await using (var creator = new EngineFixture())
+        {
+            var options = CompressionOptions.ForProfile(ArchiveFormat.SevenZip, CompressionProfile.Custom) with
+            {
+                Method = method,
+                DictionarySize = dictionarySize,
+            };
+            await creator.CreateAsync(archivePath, [source], options, cancellationToken: Xunit.TestContext.Current.CancellationToken);
+        }
+
+        var location = SevenZipLibraryLocator.Locate();
+        Assert.NotNull(location);
+        using var library = new SevenZipLibrary(location.Path);
+        using var input = File.OpenRead(archivePath);
+        using var wrapper = new InStreamWrapper(input);
+        using var callback = new OpenCallback(null, new ResourceGuard());
+        using var archive = new InArchive(library.CreateArchiveHandler(Iid.Handler(0x07)));
+        Assert.Equal(Hresult.S_OK, archive.Open(wrapper, callback));
+        var item = Assert.Single(archive.ListItems());
+        Assert.Contains(reportedMemory, item.Method, StringComparison.OrdinalIgnoreCase);
+
+        var guard = new ResourceGuard(ResourceGuardOptions.Default, physicalMemoryBytes: 4 * 1024 * 1024);
+        await using var engine = new EngineFixture(password: null, resourceGuard: guard);
+        var extractionFailure = await Assert.ThrowsAsync<ArchiveOperationException>(async () =>
+            await engine.ExtractAsync(
+                archivePath,
+                sandbox.Combine("extract"),
+                cancellationToken: Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal(ArchiveErrorCode.BombSuspected, extractionFailure.Error.Code);
+        Assert.Empty(Directory.EnumerateFiles(sandbox.Combine("extract"), "*", SearchOption.AllDirectories));
+
+        var testFailure = await Assert.ThrowsAsync<ArchiveOperationException>(async () =>
+            await engine.TestAsync(archivePath, Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal(ArchiveErrorCode.BombSuspected, testFailure.Error.Code);
+    }
+
+    [Fact]
+    public void Windows_prefers_the_vendored_replaceable_7zip_library_for_the_process_architecture()
+    {
+        if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture is not (Architecture.X64 or Architecture.Arm64))
+        {
+            return;
+        }
+
+        var architecture = RuntimeInformation.ProcessArchitecture;
+        var shippedPath = Path.Combine(AppContext.BaseDirectory, "7z.dll");
+        Assert.True(File.Exists(shippedPath), $"The Windows {architecture} test output must contain the vendored library: {shippedPath}");
+
+        var location = SevenZipLibraryLocator.Locate();
+        Assert.NotNull(location);
+        Assert.Equal(NativeLibraryOrigin.Application, location.Origin);
+        Assert.Equal(Path.GetFullPath(shippedPath), location.Path, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal("26.05", FileVersionInfo.GetVersionInfo(shippedPath).ProductVersion);
+    }
+
     private static bool RequireNativeBackend()
     {
         if (SevenZipLibraryLocator.Locate() is not null)
@@ -47,7 +133,7 @@ public sealed class SevenZipBackendTests
         var archive = SevenZipFixtures.WritePlainSevenZip(sandbox.Combine("plain.7z"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(ArchiveFormat.SevenZip, listing.Format);
 
@@ -55,6 +141,93 @@ public sealed class SevenZipBackendTests
         Assert.True(names.Contains("تقرير.txt"), $"Arabic name missing. Got: {string.Join(", ", names)}");
         Assert.True(names.Contains("report 🎉.txt"), $"emoji name missing. Got: {string.Join(", ", names)}");
         Assert.True(names.Contains("docs/b.txt"), $"nested name missing. Got: {string.Join(", ", names)}");
+    }
+
+    [Fact]
+    public async Task Browse_session_can_scan_nested_and_root_directories_repeatedly()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("SZ-browse-session");
+        var archive = SevenZipFixtures.WritePlainSevenZip(sandbox.Combine("plain.7z"));
+        await using var engine = new EngineFixture();
+        var handler = engine.Get<ListArchiveHandler>();
+
+        var root = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest { ArchivePath = archive }, TestContext.Token);
+        Assert.Contains(root.Items, static item => item.Name == "docs" && item.IsFolder);
+        var nested = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest
+        {
+            ArchivePath = archive,
+            ForceFormat = root.Format,
+            DirectoryPath = "docs",
+        }, TestContext.Token);
+        Assert.Contains(nested.Items, static item => item.Name == "b.txt" && !item.IsFolder);
+
+        var rootAgain = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest
+        {
+            ArchivePath = archive,
+            ForceFormat = root.Format,
+        }, TestContext.Token);
+        Assert.Equal(root.Items.Select(static item => item.Name), rootAgain.Items.Select(static item => item.Name));
+    }
+
+    /// <summary>L33: independent native 7z reader objects can list the same archive concurrently.</summary>
+    [Fact]
+    public async Task Independent_7z_sessions_can_list_concurrently()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("SZ-concurrent-list");
+        var archive = SevenZipFixtures.WritePlainSevenZip(sandbox.Combine("plain.7z"));
+        await using var engine = new EngineFixture(password: null, maxConcurrentOperations: 4);
+
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => engine.ListAsync(archive).AsTask()));
+
+        Assert.All(results, listing =>
+        {
+            Assert.Equal(ArchiveFormat.SevenZip, listing.Format);
+            Assert.Equal(
+                SevenZipFixtures.PlainEntryNames.OrderBy(static name => name, StringComparer.Ordinal),
+                listing.Entries
+                    .Where(static entry => !entry.IsDirectory)
+                    .Select(static entry => entry.DisplayPath)
+                    .OrderBy(static name => name, StringComparer.Ordinal));
+        });
+    }
+
+    /// <summary>L33: independent native 7z decoders can extract one source archive concurrently.</summary>
+    [Fact]
+    public async Task Independent_7z_sessions_can_extract_concurrently()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("SZ-concurrent-extract");
+        var archive = SevenZipFixtures.WritePlainSevenZip(sandbox.Combine("plain.7z"));
+        await using var engine = new EngineFixture(password: null, maxConcurrentOperations: 4);
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(index =>
+            engine.ExtractAsync(archive, sandbox.Combine($"dest-{index}")).AsTask()));
+
+        Assert.All(results, static outcome =>
+        {
+            Assert.False(outcome.HadBlockedEntries);
+            Assert.Equal(4, outcome.EntriesWritten);
+        });
+        for (var index = 0; index < results.Length; index++)
+        {
+            Assert.Equal("hello from 7z", await File.ReadAllTextAsync(
+                Path.Combine(sandbox.Combine($"dest-{index}"), "a.txt"), TestContext.Token));
+        }
     }
 
     /// <summary>SZ-002: extraction produces the exact bytes, including the Arabic-named entry.</summary>
@@ -71,14 +244,14 @@ public sealed class SevenZipBackendTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(outcome.HadBlockedEntries);
-        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8));
-        Assert.Equal("hello from 7z", await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"), Encoding.UTF8));
+        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
+        Assert.Equal("hello from 7z", await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(
             "nested content",
-            await File.ReadAllTextAsync(Path.Combine(destination, "docs", "b.txt"), Encoding.UTF8));
+            await File.ReadAllTextAsync(Path.Combine(destination, "docs", "b.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -98,10 +271,10 @@ public sealed class SevenZipBackendTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(4, outcome.EntriesWritten);
-        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8));
+        Assert.Equal("محتوى عربي", await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>SZ-004: integrity testing passes on a good archive and writes nothing.</summary>
@@ -155,7 +328,7 @@ public sealed class SevenZipBackendTests
         Directory.CreateDirectory(destination);
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries);
         Assert.Equal(0, outcome.EntriesWritten);
@@ -176,7 +349,7 @@ public sealed class SevenZipBackendTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(outcome.Blocked);
         var rejection = outcome.Blocked[0];
@@ -198,7 +371,7 @@ public sealed class SevenZipBackendTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(outcome.Blocked);
         Assert.Equal(PathRejectionReason.RootedPath, outcome.Blocked[0].Reason);
@@ -221,7 +394,7 @@ public sealed class SevenZipBackendTests
         var archive = SevenZipFixtures.WriteTraversalSevenZip(sandbox.Combine("hostile.7z"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Single(listing.Entries);
         var entry = listing.Entries[0];
@@ -246,7 +419,7 @@ public sealed class SevenZipBackendTests
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ListAsync(archive));
+            async () => await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken));
 
         Assert.Equal(ArchiveErrorCode.PasswordRequired, failure.Error.Code);
     }
@@ -265,13 +438,13 @@ public sealed class SevenZipBackendTests
         var destination = sandbox.Combine("dest");
 
         await using var engine = new EngineFixture(SevenZipFixtures.EncryptedPassword);
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
         Assert.NotEmpty(listing.Entries);
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
         Assert.Equal(
             "محتوى عربي",
-            await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8));
+            await File.ReadAllTextAsync(Path.Combine(destination, "تقرير.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
         Assert.False(outcome.HadBlockedEntries);
     }
 
@@ -291,7 +464,7 @@ public sealed class SevenZipBackendTests
             return;
         }
 
-        using var backend = new SevenZipBackend(new MagicByteFormatDetectorStub(), configuredLibraryPath: null);
+        using var backend = new SevenZipBackend(new MagicByteFormatDetectorStub(), configuredLibraryPath: null, new ResourceGuard());
         var capabilities = backend.GetCapabilities(ArchiveFormat.Rar);
 
         Assert.False(capabilities.HasAny(
@@ -308,7 +481,8 @@ public sealed class SevenZipBackendTests
     {
         using var backend = new SevenZipBackend(
             new MagicByteFormatDetectorStub(),
-            configuredLibraryPath: Path.Combine(Path.GetTempPath(), "definitely-not-here"));
+            configuredLibraryPath: Path.Combine(Path.GetTempPath(), "definitely-not-here"),
+            new ResourceGuard());
 
         // Pointed at a path that does not exist, discovery may still find a real installation - that is
         // the search order working. Only the unavailable case has something to assert about.
@@ -352,13 +526,10 @@ public sealed class SevenZipBackendTests
         await using var engine = new EngineFixture();
 
         var batchDestination = sandbox.Combine("batch");
-        var batch = await engine.ExtractAsync(archive, batchDestination);
+        var batch = await engine.ExtractAsync(archive, batchDestination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         var singleDestination = sandbox.Combine("single");
-        var single = await engine.ExtractAsync(
-            archive,
-            singleDestination,
-            b => b.With(o => o with { PreferSingleEntryExtraction = true }));
+        var single = await engine.ExtractAsync(archive, singleDestination, b => b.With(o => o with { PreferSingleEntryExtraction = true }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(single.EntriesWritten, batch.EntriesWritten);
         Assert.Equal(single.BytesWritten.Bytes, batch.BytesWritten.Bytes);
@@ -375,8 +546,8 @@ public sealed class SevenZipBackendTests
 
         foreach (var relative in singleFiles)
         {
-            var fromBatch = await File.ReadAllBytesAsync(Path.Combine(batchDestination, relative));
-            var fromSingle = await File.ReadAllBytesAsync(Path.Combine(singleDestination, relative));
+            var fromBatch = await File.ReadAllBytesAsync(Path.Combine(batchDestination, relative), Xunit.TestContext.Current.CancellationToken);
+            var fromSingle = await File.ReadAllBytesAsync(Path.Combine(singleDestination, relative), Xunit.TestContext.Current.CancellationToken);
             Assert.Equal(fromSingle, fromBatch);
         }
     }
@@ -404,7 +575,7 @@ public sealed class SevenZipBackendTests
         Directory.CreateDirectory(destination);
 
         await using var engine = new EngineFixture();
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries);
         Assert.Equal(0, outcome.EntriesWritten);

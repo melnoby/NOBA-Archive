@@ -112,10 +112,7 @@ public sealed class MarkOfTheWebTests
         await using var engine = new EngineFixture();
         var destination = sandbox.Combine("dest");
 
-        var outcome = await engine.ExtractAsync(
-            archive,
-            destination,
-            b => b.With(o => o with { PropagateMarkOfTheWeb = true }));
+        var outcome = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { PropagateMarkOfTheWeb = true }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(3, outcome.EntriesWritten);
 
@@ -144,10 +141,7 @@ public sealed class MarkOfTheWebTests
         await using var engine = new EngineFixture();
         var destination = sandbox.Combine("dest");
 
-        await engine.ExtractAsync(
-            archive,
-            destination,
-            b => b.With(o => o with { PropagateMarkOfTheWeb = true }));
+        await engine.ExtractAsync(archive, destination, b => b.With(o => o with { PropagateMarkOfTheWeb = true }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Null(Platform().ReadZoneIdentifier(Path.Combine(destination, "a.txt")));
     }
@@ -168,10 +162,7 @@ public sealed class MarkOfTheWebTests
         await using var engine = new EngineFixture();
         var destination = sandbox.Combine("dest");
 
-        await engine.ExtractAsync(
-            archive,
-            destination,
-            b => b.With(o => o with { PropagateMarkOfTheWeb = false }));
+        await engine.ExtractAsync(archive, destination, b => b.With(o => o with { PropagateMarkOfTheWeb = false }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.Null(Platform().ReadZoneIdentifier(Path.Combine(destination, "a.txt")));
     }
@@ -199,10 +190,7 @@ public sealed class MarkOfTheWebTests
         await using var engine = new EngineFixture();
         var destination = sandbox.Combine("dest");
 
-        var outcome = await engine.ExtractAsync(
-            archive,
-            destination,
-            b => b.With(o => o with { PropagateMarkOfTheWeb = true }));
+        var outcome = await engine.ExtractAsync(archive, destination, b => b.With(o => o with { PropagateMarkOfTheWeb = true }), cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(outcome.HadBlockedEntries, "the ADS entry was not refused.");
 

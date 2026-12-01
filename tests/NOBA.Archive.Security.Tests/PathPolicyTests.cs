@@ -7,8 +7,8 @@ using Xunit;
 namespace NOBA.Archive.Security.Tests;
 
 /// <summary>
-/// The SEC-001..SEC-013 family from THREAT_MODEL.md, at the policy level. These run on any OS: the
-/// destination root is built from the platform's own temp path rather than a hard-coded drive letter.
+/// Path-validation and destination-containment rules. These run on any OS: the destination root is
+/// built from the platform's own temp path rather than a hard-coded drive letter.
 /// </summary>
 public sealed class PathPolicyTests
 {

@@ -118,6 +118,27 @@ public sealed class ShellPackageManifestTests
             ShellPackageManifest.Generate(new ShellPackageIdentity(publisher, "0.5.0.0", "n", "p")));
     }
 
+    [Theory]
+    [InlineData("0.0.0.0", true)]
+    [InlineData("65535.65535.65535.65535", true)]
+    [InlineData("1.2.3", false)]
+    [InlineData("1.2.invalid.4", false)]
+    [InlineData("1.2.65536.4", false)]
+    [InlineData("+1.2.3.4", false)]
+    public void Package_identity_version_has_four_unsigned_16_bit_components(string version, bool expected)
+    {
+        Assert.Equal(expected, ShellPackageManifest.IsValidPackageVersion(version));
+    }
+
+    [Theory]
+    [InlineData("0.5.invalid.0")]
+    [InlineData("0.5.65536.0")]
+    public void The_manifest_generator_refuses_an_invalid_package_version(string version)
+    {
+        Assert.Throws<ArgumentException>(() =>
+            ShellPackageManifest.Generate(new ShellPackageIdentity(Publisher, version, "n", "p")));
+    }
+
     // ---------------------------------------------------------------------------------------------
     // The four shapes that failed on Windows
     // ---------------------------------------------------------------------------------------------
@@ -199,8 +220,8 @@ public sealed class ShellPackageManifestTests
     [Fact]
     public void Nothing_in_the_manifest_asks_to_run_as_anyone()
     {
-        Assert.Empty(Root().Descendants().Attributes().Where(a =>
-            a.Name.LocalName.Contains("RunAs", StringComparison.Ordinal)));
+        Assert.DoesNotContain(Root().Descendants().Attributes(), a =>
+            a.Name.LocalName.Contains("RunAs", StringComparison.Ordinal));
     }
 
     /// <summary>M11: a desktop app at medium integrity, not an app-container.</summary>

@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using NOBA.Archive.Application.Handlers;
 using NOBA.Archive.Application.Operations;
+using NOBA.Archive.Backends.SevenZip;
 using NOBA.Archive.Core.Abstractions;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Operations;
 using NOBA.Archive.Core.Primitives;
+using NOBA.Archive.Infrastructure.Runtime;
 using NOBA.Archive.Presentation.Services;
 
 namespace NOBA.Archive.App.Services;
@@ -28,11 +30,14 @@ internal sealed class EngineWorkspace : IArchiveWorkspace
 {
     private readonly IArchiveProviderRegistry _registry;
     private readonly ListArchiveHandler _list;
+    private readonly SearchArchiveHandler _search;
+    private readonly ArchiveComparisonHandler _comparison;
     private readonly ExtractArchiveHandler _extract;
     private readonly TestArchiveHandler _test;
     private readonly CreateArchiveHandler _create;
     private readonly ManageArchiveHandler _manage;
     private readonly IOperationQueue _queue;
+    private readonly PreviewSessionStore _previews;
 
     /// <summary>
     /// Outcomes waiting to be collected by whoever awaited the operation.
@@ -50,36 +55,80 @@ internal sealed class EngineWorkspace : IArchiveWorkspace
     public EngineWorkspace(
         IArchiveProviderRegistry registry,
         ListArchiveHandler list,
+        SearchArchiveHandler search,
         ExtractArchiveHandler extract,
         TestArchiveHandler test,
         CreateArchiveHandler create,
         ManageArchiveHandler manage,
-        IOperationQueue queue)
+        IOperationQueue queue,
+        PreviewSessionStore previews)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(list);
+        ArgumentNullException.ThrowIfNull(search);
         ArgumentNullException.ThrowIfNull(extract);
         ArgumentNullException.ThrowIfNull(test);
         ArgumentNullException.ThrowIfNull(create);
         ArgumentNullException.ThrowIfNull(manage);
         ArgumentNullException.ThrowIfNull(queue);
+        ArgumentNullException.ThrowIfNull(previews);
 
         _registry = registry;
         _list = list;
+        _search = search;
+        _comparison = new ArchiveComparisonHandler(list);
         _extract = extract;
         _create = create;
         _manage = manage;
         _test = test;
         _queue = queue;
+        _previews = previews;
     }
 
     public IReadOnlyList<ArchiveFormat> AvailableFormats => _registry.SupportedFormats;
 
+    public string? NativeLibraryWarning => _registry.Providers
+        .OfType<SevenZipBackend>()
+        .Select(static backend => backend.IntegrityWarning)
+        .FirstOrDefault(static warning => warning is not null);
+
     public ArchiveCapabilities CapabilitiesFor(ArchiveFormat format) => _registry.CapabilitiesFor(format);
 
-    public async ValueTask<ListOutcome> ListAsync(string archivePath, CancellationToken cancellationToken) =>
-        await _list.HandleAsync(new ListRequest { ArchivePath = archivePath }, cancellationToken)
+    public async ValueTask<ListOutcome> ListAsync(
+        string archivePath,
+        int? legacyNameCodePage,
+        CancellationToken cancellationToken) =>
+        await _list.HandleAsync(
+            new ListRequest { ArchivePath = archivePath, LegacyNameCodePage = legacyNameCodePage },
+            cancellationToken)
             .ConfigureAwait(false);
+
+    public Task<BrowseDirectoryOutcome> BrowseDirectoryAsync(
+        BrowseDirectoryRequest request,
+        CancellationToken cancellationToken) =>
+        _list.BrowseDirectoryAsync(request, cancellationToken);
+
+    public Task<IReadOnlyList<string>> ResolveSelectedPathsAsync(
+        BrowseDirectoryRequest request,
+        IReadOnlyList<BrowseSelectionPath> selectedPaths,
+        CancellationToken cancellationToken) =>
+        _list.ResolveSelectedPathsAsync(request, selectedPaths, cancellationToken);
+
+    public ValueTask CloseBrowseSessionAsync(CancellationToken cancellationToken) =>
+        _list.CloseBrowseSessionAsync(cancellationToken);
+
+    public Task<SearchOutcome> SearchAsync(SearchRequest request, CancellationToken cancellationToken) =>
+        _search.HandleAsync(request, cancellationToken);
+
+    public Task<ArchiveComparisonOutcome> CompareAsync(
+        string leftArchivePath,
+        string rightArchivePath,
+        CancellationToken cancellationToken) =>
+        _comparison.HandleAsync(new CompareArchivesRequest
+        {
+            LeftArchivePath = leftArchivePath,
+            RightArchivePath = rightArchivePath,
+        }, cancellationToken);
 
     public event EventHandler<OperationProgress>? ProgressReported
     {
@@ -152,6 +201,34 @@ internal sealed class EngineWorkspace : IArchiveWorkspace
     {
         await _queue.WaitForCompletionAsync(id, cancellationToken).ConfigureAwait(false);
         return _outcomes.TryRemove(id.Value, out var outcome) ? outcome : null;
+    }
+
+    public async Task<string?> PreviewAsync(string archivePath, string entryPath, CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(archivePath);
+        if (!ArchivePath.TryCreate(entryPath, out var entry, out _) || entry.IsEmpty)
+        {
+            return null;
+        }
+
+        var session = await _previews.CreateSessionAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var id = StartExtract(archivePath, session, [entry.Value], ConflictPolicy.Fail);
+            var outcome = await WaitForExtractAsync(id, cancellationToken).ConfigureAwait(false);
+            var path = _previews.ResolveFile(session, entry, outcome?.EntriesWritten == 1);
+            if (path is null)
+            {
+                _previews.DeleteSession(session);
+            }
+
+            return path;
+        }
+        catch
+        {
+            _previews.DeleteSession(session);
+            throw;
+        }
     }
 
     /// <summary>

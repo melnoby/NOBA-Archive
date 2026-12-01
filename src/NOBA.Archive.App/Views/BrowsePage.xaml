@@ -6,6 +6,10 @@
     DragOver="OnDragOver"
     Drop="OnDrop">
 
+    <UserControl.KeyboardAccelerators>
+        <KeyboardAccelerator Key="F" Modifiers="Control" Invoked="OnSearchShortcut" />
+    </UserControl.KeyboardAccelerators>
+
     <Grid Background="{ThemeResource NobaSurfaceBase}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
@@ -17,34 +21,49 @@
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <!--
-            Toolbar. Three weights, left to right in logical order: the verb this screen exists for is
-            filled, the ways in are outlined, and what is not implemented is disabled rather than
-            present-and-inert.
-        -->
-        <Grid Grid.Row="0" Padding="16,12,16,8" ColumnSpacing="16">
+        <!-- Two toolbar rows keep search and entry-management controls inside the window. -->
+        <Grid Grid.Row="0" Padding="16,12,16,8" ColumnSpacing="16" RowSpacing="8">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+            <StackPanel Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="3" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button x:Name="ExtractAllButton" Click="OnExtractAll" Style="{StaticResource NobaPrimaryButtonStyle}" />
                 <Button x:Name="OpenButton" Click="OnOpen" Style="{StaticResource NobaSecondaryButtonStyle}" />
+                <Button x:Name="OpenWithEncodingButton" Style="{StaticResource NobaSecondaryButtonStyle}">
+                    <Button.Flyout>
+                        <MenuFlyout>
+                            <MenuFlyoutItem x:Name="OpenArabic1256Item" Click="OnOpenArabic1256" />
+                            <MenuFlyoutItem x:Name="OpenWestern1252Item" Click="OnOpenWestern1252" />
+                            <MenuFlyoutItem x:Name="OpenDos437Item" Click="OnOpenDos437" />
+                        </MenuFlyout>
+                    </Button.Flyout>
+                </Button>
                 <Button x:Name="ExtractSelectedButton" Click="OnExtractSelected" Style="{StaticResource NobaSecondaryButtonStyle}" />
                 <Button x:Name="TestButton" Click="OnTest" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
+                <Button x:Name="CompareButton" Click="OnCompare" Style="{StaticResource NobaSecondaryButtonStyle}" />
+            </StackPanel>
 
+            <!--
+                Managing the open archive's entries is a separate group so the search field remains
+                visible beside it instead of being pushed beyond the window edge.
+            -->
+            <StackPanel Grid.Row="1" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="AddFilesButton" Click="OnAddFiles" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
+                <Button x:Name="AddFolderButton" Click="OnAddFolder" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
                 <Border Width="1" Height="20" Margin="4,0" Background="{ThemeResource NobaBorderSubtle}" />
 
                 <!--
-                    Managing the open archive's own entries - DROP 03's WinUI half. Disabled rather than
-                    hidden when the format cannot be rewritten or nothing is selected, following the same
-                    rule TestButton already applies: the control stays on screen so its tooltip can say
-                    why, and a format that gains the capability later lights the same button up.
+                    Disabled rather than hidden when the format cannot be rewritten or nothing is
+                    selected, following the same rule TestButton applies: the controls stay available
+                    for their tooltips and light up when the archive supports the operation.
                 -->
-                <Button x:Name="AddFilesButton" Click="OnAddFiles" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
-                <Button x:Name="AddFolderButton" Click="OnAddFolder" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
                 <Button x:Name="RemoveButton" Click="OnRemoveSelected" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
                 <Button x:Name="RenameButton" Click="OnRenameSelected" Style="{StaticResource NobaSecondaryButtonStyle}" IsEnabled="False" />
             </StackPanel>
@@ -55,6 +74,7 @@
             -->
             <Border
                 x:Name="SearchBorder"
+                Grid.Row="1"
                 Grid.Column="2"
                 MinWidth="240"
                 MaxWidth="320"
@@ -87,7 +107,8 @@
                         BorderThickness="0"
                         Background="Transparent"
                         VerticalAlignment="Center"
-                        TextChanged="OnSearchChanged" />
+                        TextChanged="OnSearchChanged"
+                        KeyDown="OnSearchKeyDown" />
 
                     <TextBlock
                         x:Name="SearchShortcut"
@@ -183,13 +204,21 @@
         </Border>
 
         <!-- A guessed entry-name encoding is stated, never presented as a fact. -->
-        <InfoBar
-            x:Name="EncodingWarning"
-            Grid.Row="2"
-            Margin="16,0,16,8"
-            IsOpen="False"
-            IsClosable="False"
-            Severity="Warning" />
+        <StackPanel Grid.Row="2">
+            <InfoBar
+                x:Name="EncodingWarning"
+                Margin="16,0,16,8"
+                IsOpen="False"
+                IsClosable="False"
+                Severity="Warning" />
+            <InfoBar
+                x:Name="StatusNotice"
+                Margin="16,0,16,8"
+                IsOpen="False"
+                IsClosable="True"
+                Severity="Error"
+                Closed="OnDismissSearchError" />
+        </StackPanel>
 
         <!--
             The test verdict. Not a dialog: the result is something a person reads while looking at the

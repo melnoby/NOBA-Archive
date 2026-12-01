@@ -25,9 +25,10 @@ Phase 9), plus a **sparse MSIX package** with
   A packaging test verifies a clean machine state after uninstall.
 - Per-machine install directory means per-user settings live in `%LOCALAPPDATA%`, which is also what
   makes portable mode straightforward later.
-- The installer also lays down **`noba-ar.exe`** and `native\x64\7z.dll`, records the install directory
-  in `HKLM\SOFTWARE\NOBA\Archive\InstallPath`, and adds the directory to `PATH` (opt-out at install
-  time) so NobaOS can invoke the CLI without a hard-coded path (ADR-0009). Uninstall removes all of it.
+- The installer also lays down **`noba-ar.exe`** and the architecture-matched replaceable `7z.dll`, records the install directory
+  in `HKLM\SOFTWARE\NOBA\Archive\InstallPath`, and offers adding the directory to `PATH` as an
+  **opt-in, off-by-default convenience** (ADR-0009). NobaOS discovers the CLI through the registry
+  contract, not `PATH`. Uninstall removes the PATH entry only when the user enabled it.
 - The MSI targets **Windows 10 1809 (17763) and later**, with the sparse package registered only where
   the OS supports the modern context menu; on older builds the classic opt-in handler is offered instead
   (ADR-0010).

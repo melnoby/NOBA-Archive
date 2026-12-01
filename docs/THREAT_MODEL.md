@@ -96,7 +96,7 @@ UNC (`\\server\share`), device paths (`\\?\`, `\\.\`), and NTFS **ADS** suffixes
 
 **Fail mode:** the entry is skipped, the operation continues, and the entry is reported in a "Blocked
 entries" summary with the reason. The user is never silently protected — they are told.
-**Tests:** `SEC-001`, `SEC-002`, `SEC-003`, `SEC-012`.
+**Tests:** `PathPolicyTests` and `HostileArchiveTests.A_hostile_entry_is_refused_and_writes_nothing_outside_the_destination`.
 
 ### T2 — Symlink / junction / hardlink abuse (A1) · *Elevation*
 
@@ -106,27 +106,25 @@ junction in the destination redirects our writes; (d) hardlink entries targeting
 
 **Mitigation:**
 
-1. Link entries are **not created by default.** Setting: *Off (default) / Create only if the target
-   resolves inside the destination / Always ask*. "Always create" is not an option.
+1. Link entries are currently **always refused**. `WhenInsideDestination` and `Ask` are reserved
+   policy values; actual link creation and interactive approval are not implemented.
 2. Every write opens with `FILE_FLAG_OPEN_REPARSE_POINT` semantics — we never follow a reparse point we
    did not create — and every intermediate directory is created by us, not assumed.
 3. After opening the handle, `GetFinalPathNameByHandle` must still resolve inside the destination
    (this is what defeats vector (b) and (c)).
 4. Directory creation is performed one component at a time, rejecting any component that already exists
    as a reparse point unless the user explicitly extracted into that path.
-5. Hardlink entries are converted to regular file copies or skipped; never created against an
-   out-of-destination target.
+5. All symbolic-link and hardlink entries are refused; this build does not create links or silently
+   materialize them as regular files.
 
-**Tests:** `SEC-004`, `SEC-005`, `SEC-013`.
+**Tests:** `HostileArchiveTests.A_planted_link_in_the_destination_chain_is_refused` and `When_inside_destination_policy_still_refuses_unimplemented_links_instead_of_writing_plain_files`.
 
 **DROP 13 correction:** point 1's "create only if inside destination" setting
-(`LinkPolicy.WhenInsideDestination`) does not actually create a link anywhere in this codebase —
-no `CreateSymbolicLink`/hardlink Win32 call exists at all. A link entry that clears the
-inside-destination check is let through to be written as an ordinary file, same as point 5 already
-describes for hardlinks specifically. Safer than the setting's name implies, not less safe — but the
-setting currently promises a feature ("create only if...") this product does not build yet. The CLI's
-own `extract` always passes `LinkPolicy.Never` regardless of any flag (a dead `--no-links` ternary
-that could never have changed anything was fixed to say that plainly rather than pretend otherwise).
+(`LinkPolicy.WhenInsideDestination`) does not create links; link creation remains unsupported.
+Extraction now refuses every link entry under every `LinkPolicy`, including links whose targets
+resolve inside the destination. No link is silently materialized as an ordinary file. A TAR
+integration test covers this fail-closed behavior. The CLI's own `extract` always passes
+`LinkPolicy.Never` regardless of any flag (a dead `--no-links` ternary was fixed to say that plainly).
 Tracked as `L42`.
 
 ### T3 — Decompression bombs and resource exhaustion (A6) · *DoS*
@@ -134,22 +132,31 @@ Tracked as `L42`.
 **Vectors:** 42.zip-style nesting, single-entry ratio bombs, millions of tiny entries, absurd declared
 dictionary sizes, quines, deeply recursive archives.
 
-**Mitigation — heuristics with user override, never a hard wall:**
+**Implemented extraction checks fail closed; they do not offer an override prompt.** The two rows marked
+inactive below describe policy targets, not protections provided by this build.
 
 | Guard | Default | Behaviour on trip |
 |---|---|---|
-| Expansion ratio per entry | > 1000:1 | pause and ask, showing the observed ratio |
-| Total expanded size vs archive size | > 500:1 | pause and ask |
+| Expansion ratio per entry | > 1000:1 | reject while streaming when the observed ratio trips |
+| Total expanded size vs archive size | > 500:1 | reject from declared totals, then enforce again against observed totals |
 | Total expanded size vs free disk | exceeds free space | block with the disk-space dialog |
-| Entry count | > 1,000,000 | warn, continue on confirmation |
+| Entry count | > 1,000,000 | reject extraction |
 | Path depth | > 64 | reject entry |
-| Declared dictionary / memory need | > 25% of physical RAM | ask before allocating |
-| Nested-archive auto-open depth | 2 | refuse deeper auto-open |
+| Declared dictionary / memory need | > 25% of physical RAM | Native LZMA/LZMA2 dictionary exponents and PPMd memory exponents in `kpidMethod` are checked before extract/test; verified using 96 MiB input fixtures. Unknown codecs or missing/malformed method metadata remain unbounded by this estimate (L43) |
+| Nested-archive auto-open depth | 2 (no auto-open feature; **not active**) | no production call site; no nested archive is auto-opened (L43) |
 
-All limits are settings. A legitimate 200 GB VM image inside a 7z must not be blocked — the user is asked
-once, informed of the numbers, and can proceed. Counters are enforced **during** streaming, not from
-declared metadata, because declared sizes are attacker-controlled.
-**Tests:** `SEC-008`, `SEC-009`, `SEC-011`.
+The active thresholds are code-level defaults, not user-facing settings. There is no override flow for
+a legitimate large archive. Declared totals can refuse an archive before writing, but cannot establish
+that it is safe; observed streaming totals provide the second check because declared sizes are
+attacker-controlled. The native backend conservatively refuses recognized LZMA/LZMA2 and PPMd method
+memory estimates above the budget before calling into 7-Zip for extract or test. A native integration
+fixture verifies each method using a 96 MiB synthetic source. The optional 7-Zip memory-use callback is
+also implemented, but not all handlers invoke it; unsupported or missing method metadata is not proof
+of safety. Nested-depth remains inactive until a nested-open feature exists.
+**Tests:** `ResourceGuardTests`, the three bomb cases in `HostileArchiveTests`, and
+`SevenZipBackendTests.Large_native_decoder_memory_is_refused_before_extract_and_test`. The first
+small-source probe was invalid because 7-Zip reduced its effective dictionary; the corrected fixture
+asserts the actual native method metadata. Helper tests alone do not establish runtime protection. See L43.
 
 **DROP 13 corrections, hostile re-review of this table against the real code:**
 
@@ -157,9 +164,8 @@ declared metadata, because declared sizes are attacker-controlled.
   throw (`GuardedWriteStream.Check`, `ExtractArchiveHandler.Trip`); nothing anywhere in
   `Presentation`/`App`/`Cli` catches a `BombSuspected` error and re-offers with relaxed thresholds.
   Every row above fails closed, not "ask once, informed of the numbers." Documented as the real
-  behaviour rather than built out this drop — a real resumable prompt belongs with the screen that
-  would show it, which this Linux session cannot build or verify (L38 and the WinUI gaps elsewhere
-  in this document already name the same limit).
+  behavior rather than as an environment-specific build limitation. A resumable override prompt is
+  not implemented and would require a separate product feature across the engine and presentation.
 - **The per-entry ratio guard was provably dead for most entries of a normal solid 7z archive.**
   `ResourceGuard.ObserveEntry` treated a reported `compressed` size of zero as automatically safe —
   but a solid 7z block attributes its whole packed size to the first entry and reports zero for every
@@ -194,27 +200,30 @@ declared metadata, because declared sizes are attacker-controlled.
 - Password strength is shown at entry, with a clear statement that ZIP AES-256 and 7z AES-256 key
   strength is bounded by the password.
 
-**Tests:** `SEC-014` (redaction), `SEC-015` (no persistence), `SEC-016` (zeroing).
+**Tests:** `SecretRedactorTests`, `RedactionTests`, `CompositionRootRedactionTests`, and `PrimitiveTests.PasswordTests` cover redaction and buffer zeroing. No end-to-end settings/temp/registry scan currently proves non-persistence.
 
-**DROP 13 — TB5 finding, documented, not fixed.** `Password` is designed to never produce a managed
-`string` precisely because a string cannot be wiped (`SevenZipArchiveProvider.Reveal`'s own comment
-says so). The native 7z path does it anyway: `Reveal` materialises an un-pinned, never-zeroed
-plaintext `byte[]` via `bytes.ToArray()`, and `Interop/Callbacks.cs`/`Interop/UpdateCallback.cs`
-construct a real, immutable `System.String` from it immediately before `Marshal.StringToBSTR` — the
-exact object type the design exists to avoid, sitting on the managed heap for an indeterminate GC
-lifetime. This is TB5 itself. It is reported rather than fixed this drop: exercising it needs a real
-`7z.dll`, which this Linux build machine does not have (the same gap `L34` already names for 7z/RAR
-fuzzing), so a change here could not be verified by anything stronger than reading the interop code —
-not a safe trade for memory-safety-sensitive marshalling. Tracked as `L41`.
+**DROP 13 — TB5 finding, closed 2026-10-28.** The native 7z path now decodes pinned UTF-8
+password bytes directly into a clearable `char[]`; it no longer creates an intermediate plaintext
+`byte[]` or immutable managed `string`. The callback allocates the required BSTR directly from that
+character span. On Windows, `SysAllocStringLen` supplies the allocator 7-Zip expects and owns; on
+Linux, the 7-Zip-compatible 4-byte-wide BSTR uses the correct encoded byte length and its temporary
+encoded bytes are zeroed after copying. The callback-owned character array is cleared on disposal, and
+the writer also clears it if cancellation happens before the callback starts. The BSTR itself remains
+plaintext in memory until 7-Zip frees it; its lifetime is imposed by the native callback contract and
+is not claimed to be wipeable by this process. Built and exercised on Windows with the installed
+`7z.dll`, including 7-Zip password integration coverage and BSTR round trips for empty, ASCII, Arabic,
+and non-BMP text. Tracked as `L41`, now closed.
 
 ### T5 — Malicious / malformed metadata (A4, A5) · *Tampering, DoS*
 
 Declared sizes, CRCs, entry counts, and offsets are never trusted for allocation or for loop bounds.
-Sizes are used only as *hints* for progress; buffers are pooled and fixed. Every parse path has a
-fuzz-tested entry point (Phase 7). CRC/hash verification failures produce `CorruptData`, and a partially
-extracted file is deleted rather than left in place.
+Sizes are used as hints for progress and can only make the extraction pre-check refuse; observed bytes
+are checked again while streaming. Buffers are pooled and fixed. The managed formats have bounded
+mutation coverage, and native 7Z/RAR have process-isolated mutation tests; sustained coverage-guided
+fuzzing across every parser remains unverified (L34). CRC/hash verification failures produce
+`CorruptData`, and a partially extracted file is deleted rather than left in place.
 
-**Tests:** `SEC-010`, `SEC-017`, fuzz corpus in Phase 7.
+**Tests:** `HostileArchiveTests` covers corrupt payloads and truncated archives; `ManagedFormatFuzzTests` and `NativeArchiveMutationTests` cover bounded mutation runs. Sustained coverage-guided fuzzing remains open.
 
 ### T6 — Filename spoofing at the point of user trust (A7) · *Spoofing*
 
@@ -228,44 +237,54 @@ Right-to-left override (U+202E) and other bidi controls, homoglyphs, double exte
 - Homoglyph/mixed-script names in the same directory are flagged.
 
 Note that Arabic UI is RTL by design; the mitigation targets *embedded bidi control characters inside a
-filename*, not Arabic text, which must render correctly and normally. **Tests:** `SEC-007`, `INT-021`.
+filename*, not Arabic text, which must render correctly and normally. **Tests:** `Presentation.Tests.BidiTests` and `HostileArchiveTests.A_deceptive_but_contained_name_lands_inside_the_destination`.
 
 ### T7 — Mark of the Web loss (A7) · *Spoofing / bypass*
 
 If the archive carries a `Zone.Identifier` ADS (downloaded from the internet), every extracted file
 receives the same zone. This is what makes SmartScreen and Office Protected View work downstream.
-Losing MOTW on extraction is treated as a **security defect**, not a feature gap. **Test:** `SEC-018`.
+Losing MOTW on extraction is treated as a **security defect**, not a feature gap. **Tests:** `MarkOfTheWebTests`.
 
 ### T8 — Native interop abuse and DLL hijacking (A5, A8) · *Elevation*
 
 - `7z.dll` is loaded by **absolute path** from the install directory with
   `LOAD_LIBRARY_SEARCH_SYSTEM32 | LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR`; the current directory is never in
-  the search path, and `SetDefaultDllDirectories` is called at startup.
-- The shipped DLL's SHA-256 is pinned in the installer manifest and checked at first load; a mismatch
-  produces a clear warning (the user may legitimately have replaced it, per LGPL — so it warns, it does
-  not hard-fail, and it records which build is in use in the operation log).
+  the search path. These flags apply only to that load, leaving the process-wide DLL search order intact for Windows App SDK.
+- The architecture-specific vendored DLLs' SHA-256 values are recorded in `installer/native-manifest.json` for supply-chain
+  traceability. Before loading an application-origin DLL, the runtime compares its SHA-256 with the
+  matching architecture entry in the adjacent `native-manifest.json`. A missing manifest or mismatch
+  appears as a localized Settings warning; loading continues so replaceable 7-Zip builds remain usable.
+  This detects an unexpected DLL change only while the packaged manifest remains trusted; it does not
+  authenticate a manifest replaced alongside the DLL.
 - All interop is `SafeHandle`-based; no raw `IntPtr` ownership, no `unsafe` outside the interop project.
 - Install directory is `%ProgramFiles%` with default ACLs (non-admin users cannot write to it).
 - The app requests `asInvoker` — never `requireAdministrator`, never auto-elevation.
 
-**Tests:** `SEC-019`, packaging test `PKG-004`.
+**Tests:** `SevenZipLibraryIntegrityVerifierTests` cover a matching hash, a mismatch, and a missing manifest. The x64 app and payload build pass; live Settings display and the signed-install ACL remain release gates. Packaging test `PKG-004` is still required.
 
 ### T9 — Temp-file leakage (A3) · *Information disclosure*
 
-Per-operation directory under `%LOCALAPPDATA%`, ACL'd to the current user, never in `%TEMP%` shared
-space, deterministic cleanup, a sweeper for orphans, and — most importantly — **preview and
-"open from archive" do not extract more than the single requested entry**. Encrypted archives never leave
-decrypted material in temp after the viewer closes. **Tests:** `SEC-020`, `SEC-021`.
+Preview files are extracted one entry at a time under the app's per-user `%LOCALAPPDATA%` data root,
+never in shared `%TEMP%`. Each preview gets a random session directory and an ownership marker. On app
+startup, marked non-reparse-point session directories older than seven days are removed. The file is
+kept after launching its associated viewer because that process may still need it; closing the viewer
+does not trigger cleanup. Encrypted previews therefore remain as plaintext until cleanup succeeds, and
+the app does not claim secure erasure. **Tests:** `PreviewSessionStoreTests` cover session file
+resolution, deletion and seven-day expiry; `RealProcessCrashTests` prove orphan cleanup after a real
+extraction-process kill. These tests do not claim secure erasure.
 
-**DROP 12 correction:** the sweeper (`ITempWorkspaceFactory.SweepOrphans()`) existed and was tested in
-isolation, but nothing called it from a real startup path — this paragraph described that as live
-before it was true. The CLI now calls it on every invocation; the WinUI app does not yet
-(`PRODUCT_PLAN.md` DROP 12 Remaining). The create/update staging file beside the destination
+**DROP 12 correction and follow-up, 2026-10-28:** the sweeper (`ITempWorkspaceFactory.SweepOrphans()`)
+existed and was tested in isolation, but nothing called it from a real startup path — this paragraph
+described that as live before it was true. The CLI calls it on every invocation; WinUI now schedules it
+after first activation on a worker thread, so it does not delay first paint. Scratch workspace names
+include their creator PID as well as the operation id: this prevents collisions between per-process
+operation sequences and lets a concurrent sweep recognize a directory as live before `.noba-owner` is
+written. `TempWorkspaceTests` plus a marker-window test cover workspace cleanup and safe concurrent
+creation. The create/update staging file beside the destination
 (`ArchivePublisher`) had the same gap — reclaimed only on a thrown exception, never on a killed
-process — and now gets the identical PID-stamped-name-plus-sweep treatment. Extraction's own per-entry
-temp files do not yet (L39, deliberately deferred: that file is explicitly in scope for several of this
-document's own CVE mitigations, and changing it without a Windows run to verify was judged the wrong
-trade this drop).
+process — and now gets the identical PID-stamped-name-plus-sweep treatment. Extraction's per-entry temp
+files now carry the owning PID and are swept once per destination directory; `RealProcessCrashTests`
+prove cleanup after a real mid-extraction process kill (L39 closed in DROP 13 follow-up).
 
 ### T10 — Destructive-operation mistakes (A4) · *Tampering by accident*
 
@@ -302,11 +321,10 @@ having no updater.
 
 NOBA Archive does not ship 1.0 unless:
 
-- [ ] Every `SEC-###` test in [TESTING.md](TESTING.md) exists and passes.
+- [ ] Every current security scenario in [TESTING.md](TESTING.md) has passing evidence or remains an explicit release blocker; all required release gates are closed.
 - [ ] A fuzz run over ZIP/7Z/TAR/RAR parsing completes with no crash and no unhandled exception.
-      *(`FUZ-001…003`, PRODUCT_PLAN.md DROP 06: done for ZIP/TAR/GZIP — 1,800 mutated parses, zero
-      crashes. 7Z/RAR need `7z.dll`, not present on the Linux build machine; tracked as L34. Left
-      unchecked until a Windows run covers the native half.)*
+      *(Bounded process-isolated mutations for synthetic 7Z/RAR now pass on Windows; sustained
+      coverage-guided fuzzing remains outstanding (L34).)*
 - [x] No path in the codebase writes to the destination outside the extraction writer (architecture test).
       *(`Nothing_outside_infrastructure_writes_to_the_filesystem_by_path`, Architecture.Tests — DROP 06.)*
 - [x] The redaction test passes for every logging sink.
@@ -314,6 +332,6 @@ NOBA Archive does not ship 1.0 unless:
       CreateHostServices` composition root, not only the isolated `RedactingLoggerProvider`; the
       WinUI `App.xaml.cs` call site got the identical fix but is WINDOWS-UNVERIFIED, reviewed by
       inspection only.)*
-- [ ] Extraction is verified to preserve MOTW.
-- [ ] `7z.dll` is at the latest patched upstream version, with its CVE history reviewed at release time.
+- [x] Extraction is verified to preserve MOTW on NTFS (`MarkOfTheWebTests`; included in Windows Release validation).
+- [ ] The packaged 7-Zip 26.05 binaries match the architecture hashes in the manifest and are the latest upstream release verified on 2026-10-29 ([official releases](https://github.com/ip7z/7zip/releases)). Repeat the release-note/CVE review when cutting a release.
 - [ ] A written security review of the extraction writer has been completed and signed off (Phase 7).

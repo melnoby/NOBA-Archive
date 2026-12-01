@@ -6,6 +6,7 @@ using NOBA.Archive.Core.Errors;
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Operations;
 using NOBA.Archive.Core.Primitives;
+using NOBA.Archive.Security;
 using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
@@ -82,12 +83,91 @@ public sealed class RarBackendTests
         var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Equal(ArchiveFormat.Rar, listing.Format);
         Assert.Equal(
             RarFixtures.PlainEntryNames.ToArray(),
             listing.Entries.Select(static e => e.DisplayPath).ToArray());
+    }
+
+    [Fact]
+    public async Task Browse_session_can_repeat_rar_directory_scans()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("RAR-browse-session");
+        var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
+        await using var engine = new EngineFixture();
+        var handler = engine.Get<ListArchiveHandler>();
+
+        var first = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest { ArchivePath = archive }, TestContext.Token);
+        var second = await handler.BrowseDirectoryAsync(new BrowseDirectoryRequest
+        {
+            ArchivePath = archive,
+            ForceFormat = first.Format,
+        }, TestContext.Token);
+
+        Assert.Equal(ArchiveFormat.Rar, first.Format);
+        Assert.Equal(first.Items.Select(static item => item.Name), second.Items.Select(static item => item.Name));
+    }
+
+    /// <summary>L33: independent native RAR reader objects can list the same archive concurrently.</summary>
+    [Fact]
+    public async Task Independent_rar_sessions_can_list_concurrently()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("RAR-concurrent-list");
+        var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
+        await using var engine = new EngineFixture(password: null, maxConcurrentOperations: 4);
+
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 8).Select(_ => engine.ListAsync(archive).AsTask()));
+
+        Assert.All(results, listing =>
+        {
+            Assert.Equal(ArchiveFormat.Rar, listing.Format);
+            Assert.Equal(RarFixtures.PlainEntryNames.ToArray(), listing.Entries.Select(static e => e.DisplayPath).ToArray());
+        });
+    }
+
+    /// <summary>L33: independent native RAR decoders can extract one source archive concurrently.</summary>
+    [Fact]
+    public async Task Independent_rar_sessions_can_extract_concurrently()
+    {
+        if (!RequireNativeBackend())
+        {
+            return;
+        }
+
+        using var sandbox = new TempDirectory("RAR-concurrent-extract");
+        var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
+        await using var engine = new EngineFixture(password: null, maxConcurrentOperations: 4);
+        if (!await RequireRarDecoder(engine, archive))
+        {
+            return;
+        }
+
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(index =>
+            engine.ExtractAsync(archive, sandbox.Combine($"dest-{index}")).AsTask()));
+
+        Assert.All(results, static outcome =>
+        {
+            Assert.False(outcome.HadBlockedEntries);
+            Assert.Equal(2, outcome.EntriesWritten);
+        });
+        for (var index = 0; index < results.Length; index++)
+        {
+            Assert.Equal("hello from rar", await File.ReadAllTextAsync(
+                Path.Combine(sandbox.Combine($"dest-{index}"), "a.txt"), TestContext.Token));
+        }
     }
 
     /// <summary>RAR-002: the Arabic entry name survives, independently of the machine's code page.</summary>
@@ -103,7 +183,7 @@ public sealed class RarBackendTests
         var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         Assert.Contains(listing.Entries, static e => e.DisplayPath == "docs/تقرير.txt");
     }
@@ -127,15 +207,15 @@ public sealed class RarBackendTests
             return;
         }
 
-        var outcome = await engine.ExtractAsync(archive, destination);
+        var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
 
         Assert.False(outcome.HadBlockedEntries);
         Assert.Equal(
             RarFixtures.ArabicEntryContent,
-            await File.ReadAllTextAsync(Path.Combine(destination, "docs", "تقرير.txt"), Encoding.UTF8));
+            await File.ReadAllTextAsync(Path.Combine(destination, "docs", "تقرير.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
         Assert.Equal(
             "hello from rar",
-            await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"), Encoding.UTF8));
+            await File.ReadAllTextAsync(Path.Combine(destination, "a.txt"), Encoding.UTF8, Xunit.TestContext.Current.CancellationToken));
     }
 
     /// <summary>
@@ -161,7 +241,7 @@ public sealed class RarBackendTests
         var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
 
         await using var engine = new EngineFixture();
-        var listing = await engine.ListAsync(archive);
+        var listing = await engine.ListAsync(archive, Xunit.TestContext.Current.CancellationToken);
 
         var file = listing.Entries.Single(static e => e.DisplayPath == "a.txt");
         Assert.True(file.CompressedSize.Bytes > 0, "compressed size was not read from the archive");
@@ -197,7 +277,7 @@ public sealed class RarBackendTests
         }
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ExtractAsync(archive, destination));
+            async () => await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken));
 
         Assert.True(
             failure.Error.TechnicalDetail.Contains("broken.txt", StringComparison.Ordinal),
@@ -225,7 +305,7 @@ public sealed class RarBackendTests
 
         try
         {
-            var outcome = await engine.ExtractAsync(archive, destination);
+            var outcome = await engine.ExtractAsync(archive, destination, cancellationToken: Xunit.TestContext.Current.CancellationToken);
             Assert.Single(outcome.Blocked);
             Assert.Equal(PathRejectionReason.TraversalSegment, outcome.Blocked[0].Reason);
         }
@@ -255,7 +335,7 @@ public sealed class RarBackendTests
 
         await using var engine = new EngineFixture();
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(
-            async () => await engine.ListAsync(impostor));
+            async () => await engine.ListAsync(impostor, Xunit.TestContext.Current.CancellationToken));
 
         Assert.NotEqual(ArchiveErrorCode.PasswordRequired, failure.Error.Code);
         Assert.True(
@@ -282,7 +362,7 @@ public sealed class RarBackendTests
         using var sandbox = new TempDirectory("RAR-008");
         var archive = RarFixtures.WritePlainRar(sandbox.Combine("plain.rar"));
 
-        using var backend = new SevenZipBackend(new NullFormatDetector(), configuredLibraryPath: null);
+        using var backend = new SevenZipBackend(new NullFormatDetector(), configuredLibraryPath: null, new ResourceGuard());
         await using var stream = File.OpenRead(archive);
 
         var failure = await Assert.ThrowsAsync<ArchiveOperationException>(

@@ -85,6 +85,22 @@ public static class ShellPackageManifest
     /// <summary>The newest build the package has actually been deployed on.</summary>
     public const string MaxVersionTested = "10.0.26200.0";
 
+    /// <summary>
+    /// Returns whether a package identity version has the four unsigned 16-bit components required
+    /// by the Windows AppX manifest schema.
+    /// </summary>
+    public static bool IsValidPackageVersion(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            return false;
+        }
+
+        var components = version.Split('.');
+        return components.Length == 4 && components.All(static component =>
+            ushort.TryParse(component, NumberStyles.None, CultureInfo.InvariantCulture, out _));
+    }
+
     private static readonly XNamespace F = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
     private static readonly XNamespace Uap = "http://schemas.microsoft.com/appx/manifest/uap/windows10";
     private static readonly XNamespace Uap10 = "http://schemas.microsoft.com/appx/manifest/uap/windows10/10";
@@ -108,6 +124,13 @@ public static class ShellPackageManifest
             throw new ArgumentException(
                 "The publisher subject must be the signing certificate's subject exactly; " +
                 "Add-AppxPackage fails with a signature error that names neither when they differ.",
+                nameof(identity));
+        }
+
+        if (!IsValidPackageVersion(identity.Version))
+        {
+            throw new ArgumentException(
+                "The package version must have four numeric components, each from 0 through 65535.",
                 nameof(identity));
         }
 

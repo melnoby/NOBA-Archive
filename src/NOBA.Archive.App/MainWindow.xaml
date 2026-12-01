@@ -32,20 +32,13 @@
             </Grid.ColumnDefinitions>
 
             <StackPanel x:Name="TitleBarContent" Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
-                <Border
-                    Width="22"
-                    Height="22"
-                    CornerRadius="{StaticResource NobaRadiusSm}"
-                    Background="{ThemeResource NobaAccentDefault}">
-                    <TextBlock
-                        Text="N"
-                        FontSize="13"
-                        FontWeight="SemiBold"
-                        Foreground="{ThemeResource NobaTextOnAccent}"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        FlowDirection="LeftToRight" />
-                </Border>
+                <Image
+                    x:Name="TitleBarLogo"
+                    Width="24"
+                    Height="24"
+                    Stretch="Uniform"
+                    VerticalAlignment="Center"
+                    AutomationProperties.Name="NOBA Archive" />
                 <TextBlock
                     x:Name="TitleText"
                     FontSize="{StaticResource NobaTypeBodySize}"
@@ -137,6 +130,8 @@
                 <views:BrowsePage x:Name="Browse" />
                 <views:CreatePage x:Name="Create" Visibility="Collapsed" />
                 <views:OperationsPage x:Name="Operations" Visibility="Collapsed" />
+                <views:SettingsPage x:Name="Settings" Visibility="Collapsed" />
+
             </Grid>
         </Grid>
 

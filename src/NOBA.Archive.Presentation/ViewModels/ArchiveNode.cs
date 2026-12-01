@@ -1,5 +1,6 @@
 using NOBA.Archive.Core.Formats;
 using NOBA.Archive.Core.Primitives;
+using NOBA.Archive.Application.Handlers;
 using NOBA.Archive.Presentation.Bidi;
 
 namespace NOBA.Archive.Presentation.ViewModels;
@@ -58,6 +59,35 @@ public sealed class ArchiveNode
 
     /// <summary>The full path, pinned left-to-right — it is a path, whatever it contains.</summary>
     public string DisplayPath => BidiText.IsolateAsLtr(Path);
+
+    public static ArchiveNode CreateRoot() => new(string.Empty, string.Empty, isFolder: true, entry: null);
+
+    public static ArchiveNode CreateFolder(string name, string path) =>
+        new(name, path, isFolder: true, entry: null);
+
+    public void AddChild(ArchiveNode child)
+    {
+        ArgumentNullException.ThrowIfNull(child);
+        _children.Add(child);
+    }
+
+    public static ArchiveNode FromBrowseItem(BrowseDirectoryItem item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return new ArchiveNode(item.Name, item.Path, item.IsFolder, item.Entry)
+        {
+            TotalSize = item.TotalSize,
+            FileCount = item.FileCount,
+            ContainsRejected = item.ContainsRejected,
+        };
+    }
+
+    public void ReplaceChildren(IEnumerable<ArchiveNode> children)
+    {
+        ArgumentNullException.ThrowIfNull(children);
+        _children.Clear();
+        _children.AddRange(children);
+    }
 
     /// <summary>
     /// Builds the tree. Rejected entries are included and marked, never dropped.

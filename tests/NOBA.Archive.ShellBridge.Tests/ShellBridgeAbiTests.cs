@@ -35,6 +35,12 @@ public sealed class ShellBridgeAbiTests
         Assert.True(response.GetProperty("menu").GetProperty("entries").GetArrayLength() > 0);
     }
 
+    [Fact]
+    public void Warmup_builds_the_real_menu_path_successfully()
+    {
+        Assert.True(ShellBridgeExports.WarmCore());
+    }
+
     /// <summary>
     /// The state strings are a wire contract: the C++ compares them literally, so a rename here is a
     /// menu that silently stops appearing.

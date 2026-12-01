@@ -81,14 +81,15 @@ public sealed class RenderSignalTests
     }
 
     /// <summary>
-    /// REN-003: navigating into a folder announces its contents on the collection, not as a property.
+    /// REN-003: folder navigation announces its contents and its loading state.
     /// </summary>
     /// <remarks>
     /// Why the page subscribes to <c>Rows.CollectionChanged</c> rather than filtering property names for
     /// content: no property describes the rows, so listening only to
     /// <see cref="System.ComponentModel.INotifyPropertyChanged"/> would leave folder navigation
     /// redrawing by coincidence, or not at all. The one property that does change is
-    /// <c>CanGoUp</c> — whether there is now somewhere to go back to.
+    /// <c>CanGoUp</c> — whether there is now somewhere to go back to — and <c>IsBusy</c> while the
+    /// application streams the selected directory.
     /// </remarks>
     [Fact]
     public async Task Entering_a_folder_changes_the_rows_and_announces_only_the_way_back()
@@ -101,9 +102,10 @@ public sealed class RenderSignalTests
         model.PropertyChanged += (_, e) => properties.Add(e.PropertyName ?? "?");
         ((INotifyCollectionChanged)model.Rows).CollectionChanged += (_, _) => collectionChanges++;
 
-        model.Enter(folder);
+        await model.EnterAsync(folder);
 
-        Assert.Equal([nameof(BrowseViewModel.CanGoUp)], properties);
+        Assert.Contains(nameof(BrowseViewModel.CanGoUp), properties);
+        Assert.Contains(nameof(BrowseViewModel.IsBusy), properties);
         Assert.True(collectionChanges > 0, "Rows did not announce the new folder's contents");
         Assert.True(model.CanGoUp, "one folder deep there must be a way back");
     }
@@ -132,7 +134,7 @@ public sealed class RenderSignalTests
         model.PropertyChanged += (_, _) => properties++;
         ((INotifyCollectionChanged)model.Rows).CollectionChanged += (_, _) => collectionChanges++;
 
-        await model.OpenAsync("a.rar");
+        await model.OpenAsync("a.rar", Xunit.TestContext.Current.CancellationToken);
 
         Assert.True(properties > 1, $"expected a burst of property notifications, saw {properties}");
         Assert.True(collectionChanges > 0, "the rows never announced themselves");

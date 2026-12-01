@@ -2,6 +2,7 @@ using System.Text.Json;
 using NOBA.Archive.Cli;
 using NOBA.Archive.Cli.Commands;
 using NOBA.Archive.Core.Errors;
+using NOBA.Archive.TestKit.Fixtures;
 using Xunit;
 
 namespace NOBA.Archive.Cli.Tests;
@@ -16,7 +17,8 @@ public sealed class CliContractTests
     {
         using var stdout = new StringWriter();
         using var stderr = new StringWriter();
-        var app = new CliApplication(stdout, stderr);
+        using var appData = new TempDirectory("cli-contract-appdata");
+        var app = new CliApplication(stdout, stderr, appDataRoot: appData.Path);
 
         var code = await app.RunAsync(args, CancellationToken.None);
         return (code, stdout.ToString(), stderr.ToString());
@@ -57,6 +59,38 @@ public sealed class CliContractTests
 
         Assert.Equal(ExitCode.Success, code);
         Assert.Contains("NOBA Archive", stdout);
+    }
+
+    [Fact]
+    public async Task Appx_manifest_uses_the_requested_four_part_package_version()
+    {
+        var (code, stdout, stderr) = await RunAsync(
+            "appx-manifest",
+            "--publisher",
+            "CN=NOBA-DEV-ONLY",
+            "--package-version",
+            "0.5.1.0");
+
+        Assert.Equal(ExitCode.Success, code);
+        Assert.Contains("Version=\"0.5.1.0\"", stdout);
+        Assert.Empty(stderr);
+    }
+
+    [Theory]
+    [InlineData("0.5.invalid.0")]
+    [InlineData("0.5.65536.0")]
+    public async Task Appx_manifest_rejects_an_invalid_package_version(string packageVersion)
+    {
+        var (code, stdout, stderr) = await RunAsync(
+            "appx-manifest",
+            "--publisher",
+            "CN=NOBA-DEV-ONLY",
+            "--package-version",
+            packageVersion);
+
+        Assert.Equal(ExitCode.UsageError, code);
+        Assert.Empty(stdout);
+        Assert.Contains("--package-version", stderr);
     }
 
     /// <summary>In JSON mode stdout carries exactly one document and nothing else, so a pipe stays clean.</summary>
@@ -227,7 +261,7 @@ public sealed class CliContractTests
         Assert.True(CommandLineParser.TryParse(["test", "-backup.zip"], out var parsed, out _));
 
         Assert.NotNull(parsed);
-        Assert.True(parsed.Positional.Contains("-backup.zip"));
+        Assert.Contains("-backup.zip", parsed.Positional);
         Assert.False(parsed.HasFlag("backup.zip"));
     }
 
@@ -249,7 +283,7 @@ public sealed class CliContractTests
 
         Assert.NotNull(parsed);
         Assert.Equal("real-file.txt", parsed.Option("password-file"));
-        Assert.False(parsed.Positional.Contains("real-file.txt"));
+        Assert.DoesNotContain("real-file.txt", parsed.Positional);
     }
 
     /// <summary>
