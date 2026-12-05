@@ -1,10 +1,54 @@
 # NOBA Archive — Product Execution Plan (Drops 01–15)
 
-> **What this file is.** The single tracker for taking NOBA Archive from its current Feature 02 state
-> to a release candidate. One row per drop, one status per row, and a rule that a status only moves
+> **What this file is.** The single tracker for taking NOBA Archive from its current V4 evaluation
+> candidate to a production release. One row per drop, one status per row, and a rule that a status only moves
 > on evidence. It is meant to be read at a glance and updated at the end of every drop.
 >
 > **Owner:** m.a.elnoby · **Created:** 2026-08-26 · **Baseline drop:** `2026-08-26-drop-01-product-baseline` · **Current drop:** `2026-11-22-v4-shell-bundled-runtime`
+
+## Current release checkpoint — 2026-12-05
+
+**Where we are:** NOBA Archive V4 is a usable **x64 evaluation candidate**, not a production-ready
+release. The current source was committed and pushed to `origin/review-fixes` as
+`a3d1e5fac0dfd8011f4a47edf6b50fd5fbc42f33` (`feat: finish V4 product and release tooling`). The
+remote branch matched this commit at review time and the worktree was clean. The full Windows Release
+transcript remains green: **1,065 tests, 12 suites, 0 failed/errored/skipped, all 18 phases passed**,
+with the WinUI x64 build at 0 warnings/errors (`artifacts/r13-windows-validation-20261123-065525.txt`).
+A fresh 736-file x64 evaluation payload was rebuilt from this source on 2026-12-01 at
+`artifacts/app-v4-20261201-commit-candidate/`; bundled runtime, native manifest, notices, SBOM,
+ShellBridge/hostfxr smoke, and the ZIP/7Z/TAR/GZIP synthetic smoke passed. That latest payload is not
+production-signed or installed. The smoke output was observed during the build session; a separate
+committed smoke transcript was not saved.
+
+| Workstream | Current status | What remains to call it done |
+|---|---|---|
+| Engine, archive workflows, security regression suite | **Windows automated PASS** | Live application workflow acceptance and remaining security boundaries below |
+| Brand and WinUI | **Integrated; partial live acceptance** | Full screen-by-screen workflow, keyboard-only, accessibility, narrow-width, and theme checks |
+| MSI / MSIX packaging | **Build and package checks PASS; install lifecycle open** | Install, upgrade, rollback, and uninstall on a clean supported Windows image; prove MSIX/Explorer lifecycle ownership |
+| Windows Explorer modern menu | **Blocked by this machine's policy** | Validate on an approved Windows image where AppX package registration is allowed; current policy is `AllowAllTrustedApps=0` |
+| Production release | **NOT READY** | Production signing and approved terms, ARM64 runtime execution, sustained native fuzzing, and all acceptance gates above |
+
+### Next work, in order
+
+1. **Live x64 acceptance:** run the GUI from the current payload through Browse, Test, Extract, Create,
+   Manage, Settings, cancellation/recovery, Arabic RTL, and representative conflict/error paths; record
+   keyboard, accessibility, and narrow-window findings under L38.
+2. **Installer lifecycle:** on a clean supported Windows VM, test MSI install/upgrade/uninstall and
+   data preservation. Decide and verify how the separate sparse MSIX is installed, upgraded, and
+   removed with the product; the current MSI does not own that lifecycle.
+3. **Explorer acceptance:** exercise the menu on a machine where AppX registration is permitted.
+   Do not change this machine's policy to make the gate pass.
+4. **Close technical release gates:** run ARM64 binaries on ARM64 Windows, establish sustained
+   coverage-guided native fuzzing, and expand memory-budget evidence beyond recognized LZMA/LZMA2/PPMd
+   metadata. Keep BZIP2, XZ, split-volume creation, link creation, and other explicitly unsupported
+   capabilities clearly disclosed.
+5. **Release decision:** obtain production signing and approved product terms, then rerun the final
+   validation and produce signed release artifacts with their hashes and SBOM.
+
+The next implementation batch must bump `BuildStamp` first: the current binaries still identify the
+source as `2026-11-22-v4-shell-bundled-runtime`, even though the current source commit is newer.
+The 2026-12-01 evaluation payload therefore proves the package build/smoke path but must be rebuilt
+after that stamp is corrected.
 
 ---
 
@@ -300,19 +344,19 @@ the running app. A SKIP it prints is not a pass.
 |--:|---|---|---|:--:|---|
 | 01 | Product Baseline | — | none; audit only | `LINUX` | WinUI build + Windows cancel-on-disk + Clear finished still manual |
 | 02 | Creation Engine | 01 | Create flow and Settings navigation | `WINDOWS` (engine) / `LINUX` (screen) | Current implementation and automated validation pass; live picker/progress/RTL acceptance remains under L38 |
-| 03 | Archive Management | 02, 05¹ | honest capability reporting | `LINUX` | WinUI build + a Windows run; `ManageArchiveHandler`'s rewrite-via-Create strategy is unverified against the native 7Z backend (no `7z.dll` on this build machine, same gap as L33/L34) |
-| 04 | Production Extraction | 01 | conflict policy UX | `LINUX` | WinUI build + the extraction gate below |
-| 05 | Format & Capability Expansion | 01 | four providers do not exist yet | `LINUX` | WinUI build + the Windows format gate; BZIP2/XZ and composite tar BLOCKED by design |
-| 06 | Security | 04, 05 | adversarial corpus needs building | `LINUX` | WinUI build + a Windows run; 7Z/RAR fuzzing (L34) remains unverified by design |
+| 03 | Archive Management | 02, 05¹ | honest capability reporting | `WINDOWS` (automated) | Full Windows R13 includes native archive-management tests; live UI acceptance remains under L38 |
+| 04 | Production Extraction | 01 | conflict policy UX | `WINDOWS` (automated) | Full Windows R13 includes extraction gates; live conflict/cancel/accessibility acceptance remains under L38 |
+| 05 | Format & Capability Expansion | 01 | four providers do not exist yet | `WINDOWS` (automated) | Supported-format matrix is covered in Windows R13; BZIP2/XZ and composite tar remain blocked by design |
+| 06 | Security | 04, 05 | adversarial corpus needs building | `WINDOWS` (automated, partial) | Windows R13 and bounded process-isolated mutation tests pass; sustained 7Z/RAR fuzzing (L34) remains open |
 | 07 | Archive Intelligence (no AI) | 05 | large-archive listing performance | `WINDOWS` | Lazy directory browsing and path-aware search are implemented and covered by tests (L35, L37); live UI acceptance remains under L38 |
 | 08 | Shell Integration | 02, 04, packaging | signed deployment and Explorer policy | `PARTIAL` | Core MSI builds; sparse MSIX and lifecycle scripts exist. Production signing, integrated deployment, and Explorer acceptance remain open under L5 |
-| 09 | Operations Center | 02, 03, 04 | concurrency; queue is currently `MaxConcurrentOperations = 1` | `LINUX` | WinUI build + a Windows run; native-backend concurrency (L33) remains unverified by design |
+| 09 | Operations Center | 02, 03, 04 | concurrency; queue is currently `MaxConcurrentOperations = 1` | `WINDOWS` (automated) | Current Windows R13 covers queue and workspace behavior; live progress, cancellation, and accessibility acceptance remain under L38 |
 | 10 | Windows UX | 02, 04, 07, 09 | live screen acceptance | `PARTIAL` | Current source builds and automated tests pass; live picker, progress, RTL, accessibility, and Explorer checks remain open under L5/L38 |
 | 11 | Performance and Scale | 05, 07 | must measure, not guess | `WINDOWS` (partial) | Current x64 payload benchmarked on 2026-11-05 at 200/800/3,200 native 7Z entries; R17/R18 remain indicative single-run evidence. Repeated runs, larger sizes, RAR, and UI responsiveness remain open; see L38 and `docs/PERFORMANCE.md` |
 | 12 | Recovery and Failure Safety | 03, 04, 06 | fault injection needs a seam | `WINDOWS` | Real process-kill harness and per-entry orphan sweep are covered; WinUI startup now also invokes `SweepOrphans()` (`src/NOBA.Archive.App/App.xaml.cs`). The current Windows Release validation passes |
 | 13 | Release Security Audit | 06, 12 | hostile review of everything | `WINDOWS` (automated) | Windows Release validation passes; L34 sustained native fuzzing and L5/L38 production deployment and live UX acceptance remain open. L42 remains intentionally unsupported; L43 now guards LZMA/LZMA2/PPMd method memory, while other codec estimates and nested-depth remain open. L39/L40/L41/L44/L45 are closed. |
 | 14 | Product Polish | 10 | must not redesign | `PARTIAL` | Brand assets are integrated; keyboard, accessibility, narrow-width, and full live workflow acceptance remain open under L38. |
-| 15 | Release Candidate | all | evidence, not optimism | `PARTIAL` | Updated evidence-based readiness checklist added for 2026-11-22; production gates remain open. |
+| 15 | Release Candidate | all | evidence, not optimism | `PARTIAL` | 2026-12-05 checkpoint: Windows R13 and x64 evaluation payload pass; production signing, installer lifecycle, Explorer, complete live UX, ARM64 execution, sustained fuzzing, product terms, and BuildStamp refresh remain open. |
 
 ¹ **Recommended adjustment, not a change to your order.** DROP 03 (management) needs the provider
 capability model that DROP 05 defines, otherwise the UI has to hardcode "7z can add, RAR cannot" —
