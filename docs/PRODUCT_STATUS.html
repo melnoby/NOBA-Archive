@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0a1e3d">
+  <meta name="description" content="حالة مشروع NOBA Archive V4 وخطة الوصول إلى إصدار جاهز للاستخدام.">
+  <title>NOBA Archive — حالة المنتج وخطة الإكمال</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --navy: #0a1e3d;
+      --purple: #8e4cff;
+      --glow: #b76dff;
+      --deep: #6a1b9a;
+      --light-purple: #e9d5ff;
+      --paper: #f7f6fb;
+      --ink: #171425;
+      --muted: #625d70;
+      --line: #e5e0ee;
+      --green: #16744a;
+      --green-bg: #e6f6ee;
+      --amber: #8b5200;
+      --amber-bg: #fff2d9;
+      --red: #a12838;
+      --red-bg: #fdebed;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      color: var(--ink);
+      background: radial-gradient(ellipse at 88% 0, #eee3ff 0, transparent 30rem), var(--paper);
+      line-height: 1.7;
+    }
+    a { color: #5320a7; text-underline-offset: .2em; }
+    a:focus-visible { outline: 3px solid var(--purple); outline-offset: 3px; border-radius: 4px; }
+    .wrap { width: min(1100px, calc(100% - 32px)); margin-inline: auto; }
+    .hero {
+      color: white;
+      background: linear-gradient(115deg, #080b21 0%, var(--navy) 48%, #321061 100%);
+      border-bottom: 4px solid var(--purple);
+      padding: 34px 0 42px;
+    }
+    .brand { display: flex; align-items: center; gap: 18px; }
+    .brand img { width: 92px; height: 58px; object-fit: contain; background: white; border-radius: 10px; padding: 4px; }
+    .eyebrow { color: #d8bdff; font-size: .9rem; font-weight: 700; letter-spacing: .03em; }
+    h1 { margin: 2px 0 0; font-size: clamp(1.65rem, 4vw, 2.5rem); line-height: 1.25; }
+    .hero p { max-width: 760px; margin: 18px 0 0; color: #ece7f7; }
+    main { padding: 28px 0 56px; }
+    h2 { margin: 0 0 14px; color: var(--navy); font-size: 1.35rem; }
+    h3 { margin: 0 0 6px; color: var(--navy); font-size: 1.05rem; }
+    .meta { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 18px; color: #ddd2ef; font-size: .92rem; }
+    .meta code, code { direction: ltr; unicode-bidi: isolate; font-family: Consolas, "Courier New", monospace; }
+    .meta code { color: #fff; }
+    .status-banner {
+      display: flex; align-items: flex-start; gap: 14px;
+      margin-bottom: 22px; padding: 18px 20px;
+      border: 1px solid #e9c9ce; border-right: 5px solid var(--red);
+      border-radius: 14px; background: var(--red-bg);
+    }
+    .status-banner strong { display: block; color: var(--red); font-size: 1.12rem; }
+    .status-banner p { margin: 4px 0 0; }
+    .grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+    .card { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 18px; box-shadow: 0 5px 18px #2110440a; }
+    .card p { margin: 7px 0 0; color: var(--muted); }
+    .pill { display: inline-block; border-radius: 99px; padding: 2px 10px; font-size: .84rem; font-weight: 700; white-space: nowrap; }
+    .pass { color: var(--green); background: var(--green-bg); }
+    .partial { color: var(--amber); background: var(--amber-bg); }
+    .blocked { color: var(--red); background: var(--red-bg); }
+    .section { margin-top: 30px; }
+    .table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: white; }
+    table { width: 100%; border-collapse: collapse; min-width: 650px; }
+    th, td { text-align: right; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+    th { color: var(--navy); background: #f0ebfa; }
+    tr:last-child td { border-bottom: 0; }
+    ol { padding-inline-start: 1.4rem; margin: 0; }
+    li { padding-inline-start: .25rem; margin: 0 0 12px; }
+    .note { padding: 14px 16px; border-radius: 12px; background: #f0ebfa; border: 1px solid #dfd1f5; }
+    .links { display: flex; flex-wrap: wrap; gap: 10px; }
+    .links a { display: inline-block; padding: 9px 13px; border: 1px solid var(--line); border-radius: 10px; background: white; font-weight: 650; }
+    footer { margin-top: 34px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: .9rem; }
+    @media (max-width: 760px) {
+      .grid { grid-template-columns: 1fr; }
+      .hero { padding: 25px 0 30px; }
+      .brand img { width: 70px; height: 46px; }
+      main { padding-top: 20px; }
+    }
+    @media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; } }
+  </style>
+</head>
+<body>
+  <header class="hero">
+    <div class="wrap">
+      <div class="brand">
+        <img src="../assets/brand/01_Master_Logo/NOBA_Archive_Master.svg" alt="شعار NOBA Archive">
+        <div>
+          <div class="eyebrow">خطة المنتج • تحديث 5 ديسمبر 2026</div>
+          <h1>أين وصلنا؟ وما الذي يغلق الطريق للإصدار؟</h1>
+        </div>
+      </div>
+      <p>ملخص حالة مبني على سجل الاختبارات والبناء الفعلي. النسخة الحالية مناسبة للتجربة المنضبطة، لكنها لم تجتز بعد بوابات التثبيت وExplorer والقبول الكامل قبل الإصدار.</p>
+      <div class="meta">
+        <span>الفرع: <code>review-fixes</code></span>
+        <span>آخر commit: <code>3ebef76</code></span>
+        <span>الحالة: x64 evaluation candidate</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="status-banner" aria-labelledby="release-status">
+      <div aria-hidden="true">⛔</div>
+      <div>
+        <strong id="release-status">غير جاهز للإصدار الإنتاجي حتى الآن</strong>
+        <p>الأساس الآلي قوي، لكن الاختبارات المرئية على Windows، دورة حياة التثبيت، وتوقيع الإصدار ما زالت مطلوبة. لا نعتبر البناء الناجح بديلًا عن تجربة الاستخدام الفعلية.</p>
+      </div>
+    </section>
+
+    <section class="grid" aria-label="مؤشرات الحالة">
+      <article class="card">
+        <h2>التحقق الآلي</h2>
+        <span class="pill pass">ناجح</span>
+        <p><strong>1,065</strong> اختبارًا، 12 مجموعة، دون فشل أو تخطٍ، وجميع مراحل التحقق الـ18 نجحت. سجل Windows: 23 نوفمبر 2026.</p>
+      </article>
+      <article class="card">
+        <h2>نسخة التجربة</h2>
+        <span class="pill pass">بُنيت واختُبرت</span>
+        <p>نسخة x64 من 1 ديسمبر اجتازت ZIP و7z وTAR وGZIP مع أسماء عربية ومسارات متداخلة وملفات فارغة ومقارنة SHA-256.</p>
+      </article>
+      <article class="card">
+        <h2>Explorer</h2>
+        <span class="pill blocked">محجوب بسياسة الجهاز</span>
+        <p>آخر قراءة مباشرة في 5 ديسمبر: <code>AllowAllTrustedApps=0</code>. يلزم جهاز Windows يسمح بتسجيل حزمة AppX لاختبار القائمة.</p>
+      </article>
+    </section>
+
+    <section class="section" aria-labelledby="areas">
+      <h2 id="areas">حالة مسارات المنتج</h2>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">المسار</th><th scope="col">الحالة</th><th scope="col">ما ينقص</th></tr></thead>
+          <tbody>
+            <tr><td>المحرك والأرشفة والأمان</td><td><span class="pill pass">اختبارات Windows آلية ناجحة</span></td><td>قبول حي للتطبيق وحدود أمان إضافية موضحة أدناه.</td></tr>
+            <tr><td>الواجهة والهوية</td><td><span class="pill partial">مدمجة؛ قبول جزئي</span></td><td>مراجعة الشاشات ومسارات الاستخدام، لوحة المفاتيح، إمكانية الوصول، والنوافذ الضيقة.</td></tr>
+            <tr><td>MSI وMSIX</td><td><span class="pill partial">فحوص البناء ناجحة</span></td><td>تثبيت وترقية وإزالة واسترجاع على صورة Windows نظيفة، والتحقق من تكامل دورة MSIX.</td></tr>
+            <tr><td>Explorer الحديث</td><td><span class="pill blocked">لم يُقبل حيًا</span></td><td>تجربة التسجيل والقائمة على جهاز تسمح سياسته بحزم AppX.</td></tr>
+            <tr><td>إصدار إنتاجي</td><td><span class="pill blocked">غير جاهز</span></td><td>توقيع إنتاجي، اعتماد شروط المنتج، تشغيل ARM64، واختبارات fuzzing ممتدة.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" aria-labelledby="next">
+      <h2 id="next">الخطوات التالية بالترتيب</h2>
+      <ol>
+        <li><strong>القبول الحي لنسخة x64:</strong> جرّب Browse وTest وExtract وCreate وManage وSettings، الإلغاء والاسترداد، العربية RTL، التعارضات والأخطاء، ثم وثّق الوصول بلوحة المفاتيح وإمكانية الوصول وعرض النوافذ الضيقة.</li>
+        <li><strong>دورة التثبيت:</strong> على جهاز Windows نظيف، اختبر MSI install/upgrade/uninstall وحفظ البيانات. حدّد كيف تُثبّت MSIX المنفصلة وتُحدّث وتُزال مع المنتج.</li>
+        <li><strong>قبول Explorer:</strong> أعد فحص القائمة على جهاز تسمح سياسته بتسجيل AppX؛ لا تغيّر سياسة هذا الجهاز لتجاوز البوابة.</li>
+        <li><strong>إغلاق البوابات التقنية:</strong> شغّل ARM64 على جهاز ARM64، أنشئ تغطية fuzzing مستمرة، ووسّع حماية الذاكرة لتشمل codecs إضافية. تبقى BZIP2 وXZ وإنشاء الأجزاء والروابط غير مدعومة.</li>
+        <li><strong>قرار الإصدار:</strong> احصل على شهادة توقيع إنتاجية وشروط منتج معتمدة، ثم أعد التحقق وابنِ الحزم النهائية مع hashes وSBOM.</li>
+      </ol>
+    </section>
+
+    <section class="section note" aria-labelledby="stamp">
+      <h2 id="stamp">ملاحظة البناء التالي</h2>
+      <p>قيمة <code>BuildStamp</code> ما زالت <code>2026-11-22-v4-shell-bundled-runtime</code> رغم أن المصدر أحدث. قبل اعتماد نسخة مرشحة جديدة، حدّث البصمة ثم أعد البناء والتحقق؛ بناء 1 ديسمبر يصلح للتقييم لكنه ليس نسخة إصدار معتمدة.</p>
+    </section>
+
+    <section class="section" aria-labelledby="evidence">
+      <h2 id="evidence">الأدلة والملفات</h2>
+      <nav class="links" aria-label="روابط المشروع المحلية">
+        <a href="PRODUCT_PLAN.md">الخطة التفصيلية</a>
+        <a href="TRY_IT.md">دليل تجربة التطبيق</a>
+        <a href="../artifacts/r13-windows-validation-20261123-065525.txt">سجل اختبارات Windows</a>
+        <a href="../artifacts/app-v4-20261201-commit-candidate/NOBA.Archive.App.exe">تشغيل نسخة x64</a>
+      </nav>
+      <p>نتيجة smoke الخاصة ببناء 1 ديسمبر نجحت، لكن لم يُحفظ لها سجل نصي منفصل. لا تعرض هذه الصفحة نسب اكتمال تقديرية.</p>
+    </section>
+
+    <footer>
+      <p>آخر مراجعة للحالة: 5 ديسمبر 2026. الفرع البعيد <code>origin/review-fixes</code> عند <code>3ebef76</code>. هذه الصفحة ملخص تنفيذي؛ الخطة التفصيلية وسجلات الاختبار هي المرجع للأدلة.</p>
+    </footer>
+  </main>
+</body>
+</html>
